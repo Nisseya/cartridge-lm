@@ -1,0 +1,49 @@
+# Scaling Ladder — Palier M (1.15B unique tokens, T=1024, d=768, head_dim=64, rope_theta=100k)
+# Marche 2 : Micro-Qwen4 12L Hybride 3:1 (9x Householder Exact-WY DeltaNet + 3x GQA) + Engram
+notes: "Ladder Palier M — Marche 2: micro_qwen4_engram 12L (Householder Exact-WY DeltaNet, hd=64, T=1024, 1.15B unique tokens)."
+tags: ["ladder", "palier-M", "micro-qwen4", "deltanet", "engram"]
+
+model:
+  arch: micro_qwen4_engram
+  vocab_size: 50304
+  n_layer: 12
+  n_head: 12
+  n_kv_head: 4
+  d_model: 768
+  max_seq_len: 1024
+  rope_theta: 100000.0
+  dropout: 0.0
+  tie_embeddings: true
+  qk_norm: true
+  extra:
+    attn_every: 4
+    mem_layer: 2
+    engram_slots: 65536
+    d_mem: 256
+    use_chunked_ce: true
+
+data:
+  source: memmap
+  data_dir: data/fineweb-edu-1.5b
+  seq_len: 1024
+  tokenizer: gpt2
+  num_workers: 4
+
+train:
+  run_name: ladder_M_2_qwen4_engram_12L
+  output_dir: runs/scaling_ladder_M
+  seed: 1337
+  max_steps: 17500
+  batch_size: 8
+  grad_accum_steps: 8
+  lr: 5.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  warmup_steps: 400
+  precision: bf16
+  compile_model: true
+  eval_interval: 500
+  eval_batches: 32
+  log_interval: 50
+  save_interval: 2000
+  use_tensorboard: true

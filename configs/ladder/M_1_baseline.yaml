@@ -1,0 +1,46 @@
+# Scaling Ladder — Palier M (1.15B tokens 100% uniques, T=1024, d=768, head_dim=64, rope_theta=100k)
+# Marche 1 : Baseline Transformer 12L dense (~124M total / ~85M backbone)
+notes: "Ladder Palier M — Marche 1: baseline_gpt 12L dense (d=768, hd=64, T=1024, rope_theta=100k, 1.15B unique tokens)."
+tags: ["ladder", "palier-M", "baseline"]
+
+model:
+  arch: baseline_gpt
+  vocab_size: 50304
+  n_layer: 12
+  n_head: 12
+  n_kv_head: 4
+  d_model: 768
+  max_seq_len: 1024
+  rope_theta: 100000.0
+  dropout: 0.0
+  tie_embeddings: true
+  qk_norm: true
+  extra:
+    use_chunked_ce: true
+
+data:
+  source: memmap
+  data_dir: data/fineweb-edu-1.5b
+  seq_len: 1024
+  tokenizer: gpt2
+  num_workers: 4
+
+train:
+  run_name: ladder_M_1_baseline_12L
+  output_dir: runs/scaling_ladder_M
+  seed: 1337
+  # 8 * 8 * 1024 = 65,536 tok/step -> 17,500 steps = 1.147B unique tokens
+  max_steps: 17500
+  batch_size: 8
+  grad_accum_steps: 8
+  lr: 5.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  warmup_steps: 400
+  precision: bf16
+  compile_model: true
+  eval_interval: 500
+  eval_batches: 32
+  log_interval: 50
+  save_interval: 2000
+  use_tensorboard: true

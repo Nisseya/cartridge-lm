@@ -1,0 +1,41 @@
+# TinyStories ~25M params Baseline Transformer (RTX 5080 BF16)
+# Prérequis: uv run python scripts/prepare_data.py --dataset tinystories --max-tokens 50000000
+notes: "Sanity check langage naturel sur TinyStories (~25M params, ~15 min sur RTX 5080)."
+tags: ["tinystories", "baseline", "25m"]
+
+model:
+  arch: baseline_gpt
+  vocab_size: 50304
+  n_layer: 6
+  n_head: 6
+  n_kv_head: 6
+  d_model: 384
+  max_seq_len: 512
+  dropout: 0.0
+  tie_embeddings: true
+
+data:
+  source: memmap
+  data_dir: data/tinystories
+  seq_len: 512
+  tokenizer: gpt2
+  num_workers: 4
+
+train:
+  run_name: tinystories_25m_baseline
+  output_dir: runs
+  seed: 1337
+  max_steps: 2000
+  batch_size: 32
+  grad_accum_steps: 2
+  lr: 6.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  warmup_steps: 100
+  precision: bf16
+  compile_model: false
+  eval_interval: 200
+  eval_batches: 20
+  log_interval: 20
+  save_interval: 500
+  use_tensorboard: true

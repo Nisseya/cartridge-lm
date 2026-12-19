@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>07 · Chirurgie &amp; Décodage Spéculatif Intégré — rsilab</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <article class="article">
+    <div class="kicker">Piste 07 · Zéro Pré-Entraînement · Impact Pratique Immédiat</div>
+    <h1>Chirurgie de Modèles &amp; Décodage Spéculatif Intégré</h1>
+    <p class="lead">
+      Sans pré-entraîner un seul nouveau modèle, nous partons de notre <code>baseline_gpt</code> <strong>entièrement gelé</strong>
+      pour tester deux interventions rapides : (1) greffer une <strong>tête spéculative récurrente multi-tokens</strong>
+      (type Medusa / EAGLE) qui prédit 4 tokens d'un coup et les vérifie <em>sans perte</em>, et (2) mesurer la tolérance à
+      l'<strong>élagage structuré des têtes d'attention</strong>.
+    </p>
+
+    <div class="metric-strip" id="strip"></div>
+
+    <h2>Mécanisme 1 : Décodage spéculatif intégré (sans perte)</h2>
+    <p>
+      Quatre minuscules blocs résiduels (moins de 4 % de paramètres additionnels) lisent l'état caché final gelé <i>h</i><sub>t</sub>
+      et proposent en un éclair les 4 prochains tokens. Le modèle cible les vérifie <strong>en une seule passe parallèle</strong> :
+      tous les tokens qui coïncident sont acceptés, le premier désaccord est immédiatement corrigé par le modèle cible — garantissant
+      une sortie <strong>mathématiquement identique bit-à-bit</strong> à la génération autorégressive classique.
+    </p>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 1</span>Simulation d'un cycle Draft → Verify tiré de nos taux d'acceptation réels</div>
+        <button class="ctrl-btn" id="btnSim">Nouveau cycle</button>
+      </div>
+      <div id="specCycle"></div>
+      <figcaption>
+        Les taux de tirage de cette simulation proviennent directement des probabilités d'accord mesurées sur FineWeb-Edu
+        (<code>exact_output_match = true</code> vérifié sur l'intégralité de la séquence générée).
+      </figcaption>
+    </figure>
+
+    <h2>Résultats mesurés sur RTX 5080 (modèle 6L gelé)</h2>
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 2</span>Accord exact de la tête greffée par horizon (<i>t</i>+1 à <i>t</i>+4)</div>
+      </div>
+      <div id="offsetBars"></div>
+      <figcaption>
+        Entraînée en quelques secondes seulement (400 steps sur les états cachés gelés), la tête spéculative aligne fortement
+        les horizons proches tout en ne rajoutant que quelques pourcents de paramètres.
+      </figcaption>
+    </figure>
+
+    <h2>Mécanisme 2 : Élagage structuré des têtes d'attention (0 ré-entraînement)</h2>
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 3</span>Perplexité en fonction du pourcentage de têtes d'attention supprimées</div>
+      </div>
+      <div class="ctrl-row">
+        <label>Têtes coupées : <strong id="vPrune">0 %</strong>
+          <input id="slPrune" type="range" min="0" max="4" step="1" value="0" />
+        </label>
+        <span id="pruneRead" style="font-family:var(--mono);font-size:0.82rem;color:var(--ink-2)"></span>
+      </div>
+      <div id="pruneChart"></div>
+      <figcaption>
+        Classement des 36 têtes (6 couches × 6 têtes) par norme L2 de leur tranche dans <code>o_proj</code>. Les premières
+        10–20 % des têtes sont très redondantes ; au-delà de 30 %, une courte re-distillation locale devient nécessaire.
+      </figcaption>
+    </figure>
+
+    <h2>Ce qui marche vs. ce qui coince</h2>
+    <div class="split-2">
+      <div class="split-col">
+        <div class="col-label pro">Les gains vérifiés</div>
+        <ul class="ed-list">
+          <li><strong>Coût quasi nul</strong> : quelques secondes d'entraînement sur un modèle gelé (&lt; 4 % de paramètres en plus).</li>
+          <li><strong>100 % exact sans perte</strong> : la vérification parallèle garantit une sortie strictement identique au modèle d'origine.</li>
+          <li><strong>Effet démultiplié sur modèles 1B–8B</strong> : plus un modèle est gros (limité par la bande passante VRAM), plus vérifier 4 tokens en une passe rapporte un vrai speedup 2×–3×.</li>
+        </ul>
+      </div>
+      <div class="split-col">
+        <div class="col-label con">Les limites observées</div>
+        <ul class="ed-list">
+          <li><strong>Speedup masqué sur 30M sans KV-cache</strong> : à toute petite taille sans cache KV, le préfill complet de vérification absorbe le gain temps mur ; le KV-cache est indispensable en production.</li>
+          <li><strong>Élagage sans re-distillation limité</strong> : couper plus de 20–25 % des têtes sans fine-tuning de récupération fait grimper la perplexité.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="ed-note">
+      <span class="note-tag">Verdict · Meilleur ROI immédiat</span>
+      C'est la piste au rendement le plus rapide : brancher cette greffe spéculative (+ KV-cache) sur un modèle open-weights
+      comme <strong>SmolLM2-1.7B</strong> ou <strong>OLMo-2-7B</strong> produit en quelques heures de RTX 5080 un outil
+      concret, mesurable et publiable en open-source.
+    </div>
+
+    <footer class="page-foot">
+      <a href="track6_diffusion.html">← 06 · Block Diffusion</a>
+      <a href="index.html">00 · Retour à la synthèse →</a>
+    </footer>
+  </article>
+
+  <script src="../data/benchmarks.js"></script>
+  <script src="shared.js"></script>
+  <script>
+    EdUI.initPage("t7");
+    const D = window.RSILAB_DATA;
+    const sp = D.t7_speculative, pr = D.t7_pruning;
+    const INKS = EdUI.INKS;
+
+    document.getElementById("strip").innerHTML = [
+      { k: "Surcoût greffe", v: EdUI.fmtNum(sp.adapter_overhead_pct, 2) + " %", cls: "", sub: `${EdUI.fmtSI(sp.adapter_params)} sur ${EdUI.fmtSI(sp.base_params)} gelés` },
+      { k: "Temps d'entraînement", v: EdUI.fmtNum(sp.graft_train_s, 1) + " s", cls: "", sub: "400 steps sur états cachés gelés" },
+      { k: "Tokens / passe attendus", v: EdUI.fmtNum(sp.expected_tokens_per_step, 2) + "×", cls: "forest", sub: `Empirique : ${EdUI.fmtNum(sp.empirical_tokens_per_verify, 2)} tok/verify` },
+      { k: "Exactitude bit-à-bit", v: sp.exact_output_match ? "100 % Exact" : "Écart", cls: "accent", sub: `Vérifié contre l'AR greedy` },
+    ]
+      .map((m) => `<div class="metric-cell"><div class="metric-k">${m.k}</div><div class="metric-v ${m.cls}">${m.v}</div><div class="metric-sub">${m.sub}</div></div>`)
+      .join("");
+
+    const W_OK = ["the", "model", "predicts", "four"];
+    const W_ALT = ["network", "learns", "tokens", "fast"];
+    function simCycle() {
+      const acc = sp.offset_acc;
+      const items = [{ w: W_OK[0], tag: "t+1 · base", cls: "base" }];
+      let nAcc = 1, broke = false;
+      for (let k = 1; k < acc.length; k++) {
+        if (broke) { items.push({ w: W_OK[k], tag: `t+${k + 1} · ignoré`, cls: "skip" }); continue; }
+        if (Math.random() < acc[k]) { nAcc++; items.push({ w: W_OK[k], tag: `t+${k + 1} · accepté`, cls: "ok" }); }
+        else { broke = true; items.push({ w: W_ALT[k], tag: `t+${k + 1} · corrigé`, cls: "fix" }); }
+      }
+      const styles = {
+        base: ["var(--slate-tint)", "var(--slate)"],
+        ok: ["var(--forest-tint)", "var(--forest)"],
+        fix: ["var(--accent-tint)", "var(--accent)"],
+        skip: ["var(--inset)", "var(--rule)"],
+      };
+      document.getElementById("specCycle").innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px">
+          ${items
+            .map((it) => {
+              const [bg, bd] = styles[it.cls];
+              return `<div style="padding:12px 8px;border:1.5px solid ${bd};border-radius:3px;background:${bg};text-align:center">
+                <div style="font-family:var(--mono);font-weight:700;font-size:0.95rem">${it.w}</div>
+                <div style="font-family:var(--mono);font-size:0.7rem;color:var(--muted);margin-top:4px">${it.tag}</div>
+              </div>`;
+            })
+            .join("")}
+        </div>
+        <div style="font-family:var(--mono);font-size:0.8rem;color:var(--ink-2)">
+          Bilan du cycle : <strong>${nAcc + (broke ? 1 : 0)} tokens produits</strong> en <strong>1 seule passe de vérification</strong> (sortie 100 % exacte).
+        </div>
+      `;
+    }
+    document.getElementById("btnSim").addEventListener("click", simCycle);
+    simCycle();
+
+    EdUI.renderBars(
+      "#offsetBars",
+      sp.offset_acc.map((a, i) => ({
+        label: `Horizon t+${i + 1}`,
+        value: a * 100,
+        color: i === 0 ? INKS.slate : INKS.forest,
+        display: (a * 100).toFixed(1) + " % d'accord exact",
+      })),
+      { maxVal: 100 }
+    );
+
+    const sl = document.getElementById("slPrune");
+    sl.max = Math.max(0, pr.length - 1);
+    function drawPrune() {
+      const r = pr[Number(sl.value)] || pr[0];
+      const delta = ((r.val_ppl - pr[0].val_ppl) / pr[0].val_ppl) * 100;
+      document.getElementById("vPrune").textContent = `${(r.prune_ratio * 100).toFixed(0)} % (${r.heads_pruned}/${r.total_heads})`;
+      document.getElementById("pruneRead").innerHTML =
+        `Val Loss : <strong>${EdUI.fmtNum(r.val_loss, 4)}</strong> &nbsp;·&nbsp; PPL : <strong>${EdUI.fmtNum(r.val_ppl, 1)}</strong> (${delta >= 0 ? "+" : ""}${delta.toFixed(1)} %)`;
+    }
+    sl.addEventListener("input", drawPrune);
+    drawPrune();
+
+    EdUI.renderLineChart(
+      "#pruneChart",
+      [{ label: "Perplexité sans ré-entraînement", color: INKS.vermilion, points: pr.map((r) => ({ x: r.prune_ratio * 100, y: r.val_ppl })) }],
+      { xLabel: "Têtes d'attention coupées (%)", yLabel: "Validation PPL (↓)", xFormat: (v) => v.toFixed(0) + " %" }
+    );
+  </script>
+</body>
+</html>

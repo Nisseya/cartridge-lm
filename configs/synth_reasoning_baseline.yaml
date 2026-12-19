@@ -1,0 +1,44 @@
+# Multi-Hop Latent Modular Reasoning — Baseline Transformer
+# Idéal pour comparer Profondeur Récurrente / Looped (Piste 1) et Block Diffusion (Piste 6).
+notes: "Baseline Transformer 4L sur suivi d'état modulaire multi-sauts (6 hops, clauses mélangées)."
+tags: ["synthetic", "reasoning", "baseline", "track1", "track6"]
+
+model:
+  arch: baseline_gpt
+  vocab_size: 256
+  n_layer: 4
+  n_head: 4
+  d_model: 192
+  max_seq_len: 128
+  dropout: 0.0
+  tie_embeddings: true
+
+data:
+  source: synthetic_reasoning
+  seq_len: 128
+  num_workers: 2
+  synthetic_kwargs:
+    num_hops: 6
+    modulus: 16
+    shuffle_clauses: true
+    train_samples: 80000
+    val_samples: 2000
+
+train:
+  run_name: reasoning_baseline_4L
+  output_dir: runs
+  seed: 1337
+  max_steps: 2000
+  batch_size: 128
+  grad_accum_steps: 1
+  lr: 1.5e-3
+  min_lr_ratio: 0.1
+  weight_decay: 0.05
+  warmup_steps: 100
+  precision: bf16
+  compile_model: true
+  eval_interval: 200
+  eval_batches: 16
+  log_interval: 200
+  save_interval: 2000
+  use_tensorboard: true

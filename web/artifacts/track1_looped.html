@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>01 · Profondeur Récurrente (LoopedGPT) — rsilab</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <article class="article">
+    <div class="kicker">Piste 01 · Compute Adaptatif dans l'Espace Latent</div>
+    <h1>Profondeur Récurrente (LoopedGPT)</h1>
+    <p class="lead">
+      Un Transformer standard dépense la même profondeur pour prédire « le » que pour résoudre un raisonnement multi-étapes.
+      En faisant <strong>boucler un petit bloc de couches partagées <i>K</i> fois dans l'espace latent</strong>, on découple
+      l'empreinte mémoire du modèle de sa profondeur effective de calcul.
+    </p>
+
+    <div class="metric-strip" id="strip"></div>
+
+    <h2>Le mécanisme</h2>
+    <p>
+      À chaque itération <i>k</i>, l'état caché <i>h<sub>k</sub></i> repasse dans les mêmes <i>L</i> blocs Transformer.
+      Deux ingrédients se sont révélés décisifs pour éviter la dérive des représentations : une
+      <strong>injection résiduelle gatée de l'entrée <i>x</i><sub>in</sub></strong> (qui ancre le modèle aux tokens d'origine)
+      et une modulation <strong>AdaLN par itération</strong> (coût &lt; 1 % de paramètres).
+    </p>
+    <div class="eq-block">
+      <i>h</i><sub>k+1</sub> = Core<sub><i>L</i></sub>( <i>h</i><sub>k</sub> + α<sub>k</sub> · <i>x</i><sub>in</sub> + step_emb[<i>k</i>] ; AdaLN<sub>k</sub> )
+    </div>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 1</span>Flux latent récurrent : poids stockés vs profondeur effective</div>
+      </div>
+      <div class="ctrl-row">
+        <label>Couches physiques <i>L</i> = <strong id="vL">3</strong>
+          <input id="slL" type="range" min="1" max="6" value="3" />
+        </label>
+        <label>Boucles <i>K</i> = <strong id="vK">2</strong>
+          <input id="slK" type="range" min="1" max="6" value="2" />
+        </label>
+        <label>
+          <input id="chkZero" type="checkbox" checked /> <code>step_emb</code> initialisé à 0
+        </label>
+      </div>
+      <svg id="loopSvg" class="chart-svg" viewBox="0 0 860 150"></svg>
+      <figcaption id="loopCap"></figcaption>
+    </figure>
+
+    <div class="ed-note">
+      <span class="note-tag">Découverte clé sur l'initialisation</span>
+      Lors de nos premiers runs MQAR, initialiser <code>step_emb</code> à σ = 0.02 (même amplitude que <code>tok_emb</code>)
+      ajoutait un vecteur constant identique à tous les tokens dès la boucle 0, écrasant le contraste d'attention initial et
+      bloquant <code>looped_1Lx2</code> à <strong>21.1 %</strong>. Passer <code>step_emb</code> à <strong>zéro à l'init</strong>
+      (appliqué uniquement pour <i>k</i> &gt; 0) a immédiatement débloqué les <em>induction heads</em> : <strong>21 % → 99.94 %</strong>.
+    </div>
+
+    <h2>Résultats mesurés sur RTX 5080</h2>
+    <p>
+      Sur le benchmark synthétique <strong>MQAR</strong> (rappel associatif clé→valeur), un Transformer 1 couche est
+      mathématiquement incapable de former une <em>induction head</em> et plafonne à 20.8 %. Le même nombre de poids bouclé
+      deux fois atteint <strong>99.94 %</strong> (et <strong>100.00 %</strong> avec un micro-LoRA par boucle, tout en restant
+      40 % plus petit que la baseline 2 couches).
+    </p>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 2</span>Preuve mécanique sur MQAR (8 paires KV, T = 64)</div>
+      </div>
+      <div id="mqarChart"></div>
+      <figcaption>
+        Exactitude de rappel en validation. À iso-paramètres (0.22 M), la boucle fait passer la précision de 20.8 % à 99.94 %.
+        Au step 200, <code>looped_1Lx2</code> converge même plus vite que <code>baseline_2L</code> (2× plus gros) à iso-FLOPs.
+      </figcaption>
+    </figure>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 3</span>Passage au langage naturel — FineWeb-Edu (Iso-FLOPs)</div>
+      </div>
+      <div id="fwChart"></div>
+      <figcaption>
+        Sur vrai texte web (10 M tokens), <code>looped_3Lx2</code> divise les poids du backbone par 2 (5.3 M vs 10.6 M non-emb)
+        et <code>looped_2Lx3</code> par 3 (3.6 M), pour un écart modéré (+0.05 à +0.10 nats) qui reflète la perte de capacité
+        mémorielle des FFN partagés.
+      </figcaption>
+    </figure>
+
+    <h2>Ce qui marche vs. ce qui coince</h2>
+    <div class="split-2">
+      <div class="split-col">
+        <div class="col-label pro">Les gains vérifiés</div>
+        <ul class="ed-list">
+          <li><strong>Compression directe du backbone</strong> : −50 % à −67 % de poids à profondeur effective égale.</li>
+          <li><strong>Vrai gain algorithmique</strong> : débloque des circuits multi-étapes impossibles sans récurrence (MQAR 20.8 % → 100 %).</li>
+          <li><strong>Zéro « kernel tax »</strong> : tourne 100 % sur FlashAttention et Tensor Cores BF16 (~170k tok/s).</li>
+          <li><strong>Test-Time Compute naturel</strong> : on peut augmenter <i>K</i> à l'inférence sur les passages complexes.</li>
+        </ul>
+      </div>
+      <div class="split-col">
+        <div class="col-label con">Les limites observées</div>
+        <ul class="ed-list">
+          <li><strong>Moins de « disque dur » factuel</strong> : partager les FFN limite la mémorisation brute de faits web sur FineWeb-Edu.</li>
+          <li><strong>Sensibilité à l'initialisation</strong> : une norme agressive entre boucles ou un <code>step_emb</code> non nul casse la convergence.</li>
+          <li><strong>FLOPs inchangés sans Early-Exit</strong> : économise la VRAM des poids, pas le temps de calcul par token (sauf routeur adaptatif).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="ed-note">
+      <span class="note-tag">Verdict pour un run 12h / H100</span>
+      Architecture très saine et rapide. Son défaut principal (moins de mémoire factuelle dans les FFN partagés) est
+      <strong>exactement compensé par la Piste 2 (PKM)</strong> : hybrider un cœur récurrent <code>looped</code> avec une table
+      mémoire creuse est la suite logique la plus prometteuse.
+    </div>
+
+    <footer class="page-foot">
+      <a href="index.html">← 00 Synthèse</a>
+      <a href="track2_pkm.html">02 · Cerveau vs Disque Dur (PKM) →</a>
+    </footer>
+  </article>
+
+  <script src="../data/benchmarks.js"></script>
+  <script src="shared.js"></script>
+  <script>
+    EdUI.initPage("t1");
+    const D = window.RSILAB_DATA;
+    const mq = D.mqar_runs;
+    const fw = D.fineweb_runs;
+    const INKS = EdUI.INKS;
+
+    document.getElementById("strip").innerHTML = [
+      { k: "MQAR · 1L Dense", v: EdUI.fmtNum((mq.mqar_baseline_1L?.final_val_acc || 0) * 100, 1) + " %", cls: "", sub: "Plafond théorique (0.22 M params)" },
+      { k: "MQAR · Looped 1L×2", v: EdUI.fmtNum((mq.mqar_looped_1Lx2_zeroinit?.final_val_acc || 0) * 100, 2) + " %", cls: "forest", sub: "Mêmes 0.22 M params, zero-init" },
+      { k: "MQAR · + Micro-LoRA", v: EdUI.fmtNum((mq.mqar_looped_1Lx2_lora16_z?.final_val_acc || 0) * 100, 2) + " %", cls: "forest", sub: "0.26 M params (−40 % vs 2L)" },
+      { k: "FineWeb · 3L×2", v: EdUI.fmtNum(fw.fw_t1_looped_3Lx2.best_val_loss, 3), cls: "", sub: `vs 6L (${EdUI.fmtNum(fw.fw_baseline_6L.best_val_loss, 3)}) · −50 % backbone` },
+    ]
+      .map((m) => `<div class="metric-cell"><div class="metric-k">${m.k}</div><div class="metric-v ${m.cls}">${m.v}</div><div class="metric-sub">${m.sub}</div></div>`)
+      .join("");
+
+    function drawLoopDiagram() {
+      const L = Number(document.getElementById("slL").value);
+      const K = Number(document.getElementById("slK").value);
+      const zero = document.getElementById("chkZero").checked;
+      document.getElementById("vL").textContent = L;
+      document.getElementById("vK").textContent = K;
+
+      const svg = document.getElementById("loopSvg");
+      const gap = 22;
+      const bw = Math.min(120, (740 - (K - 1) * gap) / K);
+      const totalW = K * bw + (K - 1) * gap;
+      const x0 = (860 - totalW) / 2;
+
+      let out = `<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L8,5 L0,9 z" fill="var(--muted)"/></marker></defs>`;
+      // Input embedding anchor line along the bottom
+      out += `<line x1="${x0 - 20}" y1="126" x2="${x0 + totalW - bw / 2}" y2="126" stroke="var(--slate)" stroke-width="1.5" stroke-dasharray="4,3"/>`;
+      out += `<text x="${x0 - 24}" y="130" text-anchor="end" fill="var(--slate)" font-family="var(--mono)" font-size="11">x_in</text>`;
+
+      for (let k = 0; k < K; k++) {
+        const x = x0 + k * (bw + gap);
+        const col = k === 0 && !zero ? "var(--accent)" : k === 0 ? "var(--ink)" : "var(--slate)";
+        const fill = k === 0 && !zero ? "var(--accent-tint)" : "var(--paper)";
+        out += `<rect x="${x}" y="22" width="${bw}" height="72" rx="3" fill="${fill}" stroke="${col}" stroke-width="1.5"/>`;
+        out += `<text x="${x + bw / 2}" y="44" text-anchor="middle" fill="${col}" font-family="var(--mono)" font-size="10.5" font-weight="700">BOUCLE ${k + 1}/${K}</text>`;
+        out += `<text x="${x + bw / 2}" y="64" text-anchor="middle" fill="var(--ink)" font-family="var(--sans)" font-size="12" font-weight="600">${L} blocs</text>`;
+        out += `<text x="${x + bw / 2}" y="82" text-anchor="middle" fill="var(--muted)" font-family="var(--mono)" font-size="9.5">${k === 0 ? (zero ? "contraste intact" : "contraste écrasé") : "AdaLN + α·x_in"}</text>`;
+        if (k > 0) {
+          out += `<line x1="${x + bw / 2}" y1="126" x2="${x + bw / 2}" y2="96" stroke="var(--slate)" stroke-width="1.3" marker-end="url(#arr)"/>`;
+        }
+        if (k < K - 1) {
+          out += `<line x1="${x + bw}" y1="58" x2="${x + bw + gap - 3}" y2="58" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#arr)"/>`;
+        }
+      }
+      svg.innerHTML = out;
+      const eff = L * K;
+      const save = Math.round((1 - 1 / K) * 100);
+      document.getElementById("loopCap").innerHTML =
+        `Profondeur effective : <strong>${eff} couches</strong> (${L} × ${K}) pour <strong>${save} % de poids backbone en moins</strong> qu'un modèle dense de ${eff} couches. ` +
+        (zero
+          ? `Avec <code>step_emb = 0</code> à l'init, la boucle 1 démarre exactement comme un Transformer sain.`
+          : `<span style="color:var(--accent)">Sans zero-init, le bruit additif constant à k = 0 dégrade le produit scalaire Q·K dès le départ.</span>`);
+    }
+    ["slL", "slK", "chkZero"].forEach((id) => document.getElementById(id).addEventListener("input", drawLoopDiagram));
+    drawLoopDiagram();
+
+    EdUI.renderLineChart(
+      "#mqarChart",
+      [
+        { label: "Baseline 1L (0.22 M)", color: INKS.stone, dashed: true, points: mq.mqar_baseline_1L.eval_curve.map((p) => ({ x: p.step, y: p.val_acc * 100 })) },
+        { label: "Looped 1L×2 AdaLN (0.22 M)", color: INKS.vermilion, points: mq.mqar_looped_1Lx2_zeroinit.eval_curve.map((p) => ({ x: p.step, y: p.val_acc * 100 })) },
+        { label: "Looped 1L×2 + LoRA r=16 (0.26 M)", color: INKS.forest, points: mq.mqar_looped_1Lx2_lora16_z.eval_curve.map((p) => ({ x: p.step, y: p.val_acc * 100 })) },
+        { label: "Baseline 2L (0.43 M)", color: INKS.charcoal, dashed: true, points: mq.mqar_baseline_2L.eval_curve.map((p) => ({ x: p.step, y: p.val_acc * 100 })) },
+      ],
+      { xLabel: "Steps", yLabel: "Précision (%)", yMin: 0, yMax: 105, yFormat: (v) => v.toFixed(0) + "%" }
+    );
+
+    EdUI.renderLineChart(
+      "#fwChart",
+      [
+        { label: "Baseline 6L (10.6 M non-emb)", color: INKS.charcoal, dashed: true, points: fw.fw_baseline_6L.eval_curve.map((p) => ({ x: p.flops_seen, y: p.val_loss })) },
+        { label: "Looped 3L×2 (5.3 M non-emb)", color: INKS.vermilion, points: fw.fw_t1_looped_3Lx2.eval_curve.map((p) => ({ x: p.flops_seen, y: p.val_loss })) },
+        { label: "Looped 2L×3 (3.6 M non-emb)", color: INKS.slate, points: fw.fw_t1_looped_2Lx3.eval_curve.map((p) => ({ x: p.flops_seen, y: p.val_loss })) },
+      ],
+      { xLabel: "FLOPs cumulés", yLabel: "Validation Loss (↓)" }
+    );
+  </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+# FineWeb-Edu ~60M params Baseline Transformer (RTX 5080 BF16, 16GB VRAM)
+# Prérequis: uv run python scripts/prepare_data.py --dataset fineweb-edu --max-tokens 200000000
+notes: "Benchmark iso-FLOPs sérieux sur FineWeb-Edu sample-10BT (~60M params, GQA 8/4)."
+tags: ["fineweb-edu", "baseline", "60m", "iso-flops"]
+
+model:
+  arch: baseline_gpt
+  vocab_size: 50304
+  n_layer: 10
+  n_head: 8
+  n_kv_head: 4
+  d_model: 512
+  max_seq_len: 1024
+  dropout: 0.0
+  tie_embeddings: true
+  qk_norm: true
+
+data:
+  source: memmap
+  data_dir: data/fineweb-edu
+  seq_len: 1024
+  tokenizer: gpt2
+  num_workers: 4
+
+train:
+  run_name: fineweb_60m_baseline
+  output_dir: runs
+  seed: 1337
+  max_steps: 5000
+  batch_size: 16
+  grad_accum_steps: 4
+  lr: 5.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  warmup_steps: 200
+  precision: bf16
+  compile_model: true
+  eval_interval: 250
+  eval_batches: 25
+  log_interval: 25
+  save_interval: 1000
+  use_tensorboard: true

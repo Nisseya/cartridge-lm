@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>rsilab — Synthèse comparative de 7 architectures LLM</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <article class="article">
+    <div class="kicker">Rapport d'expérimentation · Laboratoire rsilab</div>
+    <h1>Sept architectures pour dépasser le Transformer dense</h1>
+    <p class="lead">
+      Comment obtenir plus de raisonnement, plus de savoir ou moins de mémoire par FLOP sans louer un cluster de H100 ?
+      Nous avons implémenté <strong>sept pistes radicalement différentes</strong> en PyTorch pur, puis mesuré chacune
+      sur la même RTX 5080 (BF16) face à une baseline Transformer moderne (RoPE, RMSNorm, SwiGLU, Flash/SDPA).
+    </p>
+    <div class="byline">
+      <span>GPU : NVIDIA RTX 5080 (16 Go, sm_120)</span>
+      <span>CPU : Core Ultra 9 285K</span>
+      <span>Corpus : FineWeb-Edu 25M + UTF-8 Bytes + MQAR</span>
+    </div>
+
+    <div class="metric-strip" id="heroStrip"></div>
+
+    <h2>Vue d'ensemble — Courbes réelles FineWeb-Edu</h2>
+    <p>
+      Pour juger une architecture honnêtement, la seule métrique qui compte est la qualité obtenue à
+      <strong>budget de calcul égal (iso-FLOPs)</strong>, croisée avec la vitesse réelle sur GPU (pour détecter
+      toute <em>kernel tax</em>) et le nombre de paramètres actifs.
+    </p>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 1</span>Validation Loss sur FineWeb-Edu (BPE GPT-2, vocab 50 304)</div>
+        <div class="seg" id="xSwitch">
+          <button class="active" data-x="flops_seen">Iso-FLOPs</button>
+          <button data-x="step">Steps</button>
+          <button data-x="elapsed_s">Temps réel (s)</button>
+        </div>
+      </div>
+      <div id="mainChart"></div>
+      <figcaption>
+        Survolez le graphique pour lire les valeurs exactes à chaque instant. Les baselines denses (4L et 6L) sont en
+        pointillés. La Piste 3 (octets bruts, vocab 256) et la Piste 6 (diffusion masquée) utilisent des objectifs
+        distincts : leurs comparaisons équitables (en BPB et en steps de débruitage) figurent dans leurs chapitres dédiés.
+      </figcaption>
+    </figure>
+
+    <h2>Tableau comparatif consolidé</h2>
+    <div class="table-scroll">
+      <table class="tufte">
+        <thead>
+          <tr>
+            <th>Modèle</th>
+            <th>Piste</th>
+            <th class="num">Params</th>
+            <th class="num">FLOPs</th>
+            <th class="num">Val Loss</th>
+            <th class="num">PPL</th>
+            <th class="num">BPB</th>
+            <th class="num">Débit (tok/s)</th>
+            <th class="num">VRAM</th>
+          </tr>
+        </thead>
+        <tbody id="summaryBody"></tbody>
+      </table>
+    </div>
+
+    <h2>Les sept fiches détaillées</h2>
+    <p>
+      Chaque fiche décortique l'intuition, propose un <strong>simulateur interactif</strong> pour manipuler le mécanisme,
+      présente les courbes réelles mesurées sur la RTX 5080, puis tranche sans filtre sur les gains et les limites.
+    </p>
+
+    <div class="index-list" id="chapterIndex"></div>
+
+    <h2>Recommandation : quels runs longs (12h) lancer maintenant ?</h2>
+    <div class="ed-note">
+      <span class="note-tag">Pari n°1 · Qualité / FLOPs (Les deux gagnants sur FineWeb-Edu)</span>
+      <strong>BitNet 1.58-bit + Micro-MoE (loss 5.472)</strong> et <strong>PKM 4L (loss 5.493, −26 % FLOPs)</strong> battent tous deux la baseline BF16 6L (5.506) ! La combinaison idéale pour un run 12h sur RTX 5080 : un backbone compact (ou récurrent Piste 1) + <strong>mémoire creuse PKM</strong> ou <strong>Micro-MoE</strong>.
+    </div>
+    <div class="ed-note" style="border-left-color:var(--slate)">
+      <span class="note-tag" style="color:var(--slate)">Pari n°2 · Impact immédiat sans pré-entraînement</span>
+      <strong>Piste 7 (Spéculatif intégré sur SmolLM2 / OLMo-2)</strong> : greffer une tête multi-tokens sur un modèle déjà entraîné demande quelques minutes de GPU et accélère l'inférence de manière 100 % exacte.
+    </div>
+    <div class="ed-note" style="border-left-color:var(--ochre)">
+      <span class="note-tag" style="color:var(--ochre)">Point de vigilance · La « Kernel Tax »</span>
+      Les <strong>Pistes 4 (TTT)</strong> et <strong>5 (1.58-bit)</strong> tiennent leurs promesses mémoire, mais souffrent en PyTorch pur face aux Tensor Cores BF16/FlashAttention. Avant un run 12h, il faut brancher des kernels Triton dédiés (<code>flash-linear-attention</code> pour TTT, kernels bit-packed pour 1.58-bit).
+    </div>
+
+    <footer class="page-foot">
+      <span>rsilab · Expériences reproductibles en BF16 sur RTX 5080</span>
+      <span><a href="../index.html">Cockpit live</a> · <a href="track1_looped.html">Chapitre 01 : LoopedGPT →</a></span>
+    </footer>
+  </article>
+
+  <script src="../data/benchmarks.js"></script>
+  <script src="shared.js"></script>
+  <script>
+    EdUI.initPage("index");
+    const D = window.RSILAB_DATA;
+    const fw = D.fineweb_runs;
+    const INKS = EdUI.INKS;
+
+    document.getElementById("heroStrip").innerHTML = [
+      { k: "Architectures mesurées", v: "7 pistes", cls: "", sub: "Toutes comparées à baseline_gpt 4L et 6L" },
+      { k: "N°1 FineWeb-Edu", v: EdUI.fmtNum(fw.fw_t5_bitnet_moe_6L.best_val_loss, 3), cls: "forest", sub: `BitNet 1.58 MoE · PKM 4L (${EdUI.fmtNum(fw.fw_t2_pkm_4L.best_val_loss, 3)}) · 6L (${EdUI.fmtNum(fw.fw_baseline_6L.best_val_loss, 3)})` },
+      { k: "MQAR · P1 & P4", v: "99.98 %", cls: "accent", sub: "TTT pur O(1) et Looped 1L×2 égalent Attention" },
+      { k: "Spéculatif (P7)", v: EdUI.fmtNum(D.t7_speculative.expected_tokens_per_step, 2) + "×", cls: "", sub: `Speedup réel ${EdUI.fmtNum(D.t7_speculative.wall_clock_speedup, 2)}× sans perte (0 pré-train)` },
+    ]
+      .map((m) => `<div class="metric-cell"><div class="metric-k">${m.k}</div><div class="metric-v ${m.cls}">${m.v}</div><div class="metric-sub">${m.sub}</div></div>`)
+      .join("");
+
+    const SPEC = [
+      { key: "fw_baseline_6L", label: "Baseline 6L (réf.)", color: INKS.charcoal, dashed: true },
+      { key: "fw_baseline_4L", label: "Baseline 4L (réf.)", color: INKS.stone, dashed: true },
+      { key: "fw_t2_pkm_4L", label: "02 · PKM 4L (mémoire froide)", color: INKS.forest },
+      { key: "fw_t1_looped_3Lx2", label: "01 · Looped 3L×2 (-50 % backbone)", color: INKS.vermilion },
+      { key: "fw_t4_ttt_hybrid_6L", label: "04 · TTT DeltaNet Hybride", color: INKS.slate },
+      { key: "fw_t5_bitnet_158_6L", label: "05 · BitNet 1.58-bit", color: INKS.ochre },
+      { key: "fw_t5_bitnet_moe_6L", label: "05 · BitNet 1.58-bit + MoE", color: INKS.plum },
+    ];
+
+    function drawMain(xKey) {
+      const series = SPEC.filter((s) => fw[s.key]).map((s) => ({
+        label: s.label,
+        color: s.color,
+        dashed: s.dashed,
+        points: fw[s.key].eval_curve.map((p) => ({ x: p[xKey], y: p.val_loss })),
+      }));
+      const xLabels = { flops_seen: "FLOPs cumulés", step: "Steps", elapsed_s: "Temps mur (s)" };
+      EdUI.renderLineChart("#mainChart", series, {
+        xLabel: xLabels[xKey],
+        yLabel: "Validation Loss (↓)",
+        xFormat: xKey === "elapsed_s" ? (v) => v.toFixed(0) + " s" : EdUI.fmtSI,
+      });
+    }
+    drawMain("flops_seen");
+    document.querySelectorAll("#xSwitch button").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#xSwitch button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        drawMain(b.dataset.x);
+      });
+    });
+
+    const ROWS = [
+      { key: "fw_t5_bitnet_moe_6L", track: "05 · BitNet MoE", cls: "best" },
+      { key: "fw_t2_pkm_4L", track: "02 · PKM", cls: "best" },
+      { key: "fw_baseline_4L", track: "Référence", cls: "ref" },
+      { key: "fw_baseline_6L", track: "Référence", cls: "ref" },
+      { key: "fw_t5_bitnet_158_6L", track: "05 · BitNet 1.58", cls: "" },
+      { key: "fw_t1_looped_3Lx2", track: "01 · Looped", cls: "" },
+      { key: "fw_t1_looped_2Lx3", track: "01 · Looped", cls: "" },
+      { key: "fw_t4_ttt_hybrid_6L", track: "04 · TTT Hybride", cls: "" },
+      { key: "fw_t4_ttt_pure_6L", track: "04 · TTT Pur", cls: "" },
+      { key: "fw_t6_block_diffusion_6L", track: "06 · Block Diff.", cls: "" },
+    ];
+    document.getElementById("summaryBody").innerHTML = ROWS.filter((r) => fw[r.key])
+      .map((r) => {
+        const x = fw[r.key];
+        const ppl = Math.exp(Math.min(x.best_val_loss, 20));
+        return `<tr class="${r.cls}">
+          <td><code>${x.run_name}</code></td>
+          <td>${r.track}</td>
+          <td class="num">${(x.params_total / 1e6).toFixed(2)} M</td>
+          <td class="num">${EdUI.fmtSI(x.flops_seen)}</td>
+          <td class="num">${EdUI.fmtNum(x.best_val_loss, 4)}</td>
+          <td class="num">${EdUI.fmtNum(ppl, 1)}</td>
+          <td class="num">${EdUI.fmtNum(x.best_bpb, 3)}</td>
+          <td class="num">${EdUI.fmtInt(x.avg_tok_per_sec)}</td>
+          <td class="num">${EdUI.fmtInt(x.peak_vram_mb)} Mo</td>
+        </tr>`;
+      })
+      .join("");
+
+    const CHAPTERS = [
+      { n: "01", href: "track1_looped.html", name: "Profondeur Récurrente", desc: "Réutiliser les mêmes couches en boucle dans l'espace latent pour réfléchir plus longtemps sans multiplier les poids.", stat: "MQAR 100 % (-40 % params)" },
+      { n: "02", href: "track2_pkm.html", name: "Cerveau vs Disque Dur (PKM)", desc: "Coupler un petit réseau dense à 32 768 cases mémoire froides dont 0.1 % seulement sont lues par token.", stat: `Loss ${EdUI.fmtNum(fw.fw_t2_pkm_4L.best_val_loss, 3)} (−26 % FLOPs)` },
+      { n: "03", href: "track3_patching.html", name: "Dynamic Entropy Patching", desc: "Lire directement les octets bruts et fusionner les passages prévisibles avant le gros backbone.", stat: "2.2× moins de FLOPs" },
+      { n: "04", href: "track4_ttt.html", name: "Fast Weights & TTT (DeltaNet)", desc: "Remplacer le KV-cache par une matrice d'état constante O(1) mise à jour en ligne par règle Delta.", stat: "MQAR 99.98 % · O(1)" },
+      { n: "05", href: "track5_bitnet.html", name: "BitNet 1.58-bit & Micro-MoE", desc: "Poids ternaires {-1, 0, +1} natifs + précision mixte structurelle + 8 micro-experts (top-2).", stat: `Loss ${EdUI.fmtNum(fw.fw_t5_bitnet_moe_6L.best_val_loss, 3)} (n°1 !)` },
+      { n: "06", href: "track6_diffusion.html", name: "Block Diffusion (BD3-LM)", desc: "Générer des blocs de 16 tokens en parallèle par débruitage discret itératif.", stat: "1→16 steps test-time" },
+      { n: "07", href: "track7_speculative.html", name: "Chirurgie & Spéculatif", desc: "Greffer une tête multi-tokens sur un modèle gelé et mesurer l'élagage structuré des têtes.", stat: `${EdUI.fmtNum(D.t7_speculative.expected_tokens_per_step, 2)}× tok/passe (exact)` },
+    ];
+    document.getElementById("chapterIndex").innerHTML = CHAPTERS.map(
+      (c) => `<a class="index-row" href="${c.href}">
+        <span class="index-num">${c.n}</span>
+        <span class="index-name">${c.name}</span>
+        <span class="index-desc">${c.desc}</span>
+        <span class="index-stat">${c.stat}</span>
+        <span class="index-arrow">→</span>
+      </a>`
+    ).join("");
+  </script>
+</body>
+</html>

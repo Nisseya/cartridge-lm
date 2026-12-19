@@ -1,0 +1,45 @@
+# Track 1 Experiment: Multi-Chain Shuffled Pointer Chasing (4 chains x 4 hops)
+# Baseline dense Transformer — comparer 2L (iso-params) et 8L (iso-FLOPs) contre LoopedGPT 2Lx4.
+notes: "Track 1 — Baseline Transformer sur Pointer Chasing (4 chaînes disjointes, 4 sauts, clauses mélangées)."
+tags: ["synthetic", "pointer", "track1", "baseline"]
+
+model:
+  arch: baseline_gpt
+  vocab_size: 64
+  n_layer: 2
+  n_head: 4
+  d_model: 192
+  max_seq_len: 64
+  dropout: 0.0
+  tie_embeddings: true
+
+data:
+  source: synthetic_pointer
+  seq_len: 64
+  num_workers: 2
+  synthetic_kwargs:
+    num_chains: 3
+    num_hops: 4
+    num_values: 16
+    query_all_hops: true
+    train_samples: 100000
+    val_samples: 2000
+
+train:
+  run_name: track1_pointer_baseline_2L
+  output_dir: runs
+  seed: 1337
+  max_steps: 2500
+  batch_size: 128
+  grad_accum_steps: 1
+  lr: 2.0e-3
+  min_lr_ratio: 0.1
+  weight_decay: 0.05
+  warmup_steps: 120
+  precision: bf16
+  compile_model: true
+  eval_interval: 250
+  eval_batches: 16
+  log_interval: 250
+  save_interval: 2500
+  use_tensorboard: true

@@ -1,0 +1,51 @@
+# Scaling Ladder — Palier M (1.15B unique tokens, T=1024, d=768, head_dim=64, rope_theta=100k)
+# Marche 3 (Champion R&D) : Decoupled RAM-CPU (6x Householder Exact-WY DeltaNet RAM -> Cross-MoD CPU x3 -> Coda)
+# -33% paramètres backbone vs 12L dense, rappel 8x OOD validé, zéro cécité au contexte !
+notes: "Ladder Palier M — Marche 3: micro_qwen4_ram_cpu (6x Householder DeltaNet RAM + Cross-MoD CPU x3, T=1024)."
+tags: ["ladder", "palier-M", "micro-qwen4", "ram-cpu", "cross-mod"]
+
+model:
+  arch: micro_qwen4_ram_cpu
+  vocab_size: 50304
+  n_layer: 12
+  n_head: 12
+  n_kv_head: 4
+  d_model: 768
+  max_seq_len: 1024
+  rope_theta: 100000.0
+  dropout: 0.0
+  tie_embeddings: true
+  qk_norm: true
+  extra:
+    ram_layers: 6
+    num_loops: 3
+    capacity_schedule: [1.0, 0.5, 0.25]
+    use_pkm: false
+    use_lora_relay: false
+    use_chunked_ce: true
+
+data:
+  source: memmap
+  data_dir: data/fineweb-edu-1.5b
+  seq_len: 1024
+  tokenizer: gpt2
+  num_workers: 4
+
+train:
+  run_name: ladder_M_3_qwen4_ram_cpu
+  output_dir: runs/scaling_ladder_M
+  seed: 1337
+  max_steps: 17500
+  batch_size: 8
+  grad_accum_steps: 8
+  lr: 5.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  warmup_steps: 400
+  precision: bf16
+  compile_model: true
+  eval_interval: 500
+  eval_batches: 32
+  log_interval: 50
+  save_interval: 2000
+  use_tensorboard: true

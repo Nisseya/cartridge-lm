@@ -1,0 +1,1008 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>rsilab — Studio</title>
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: #111113;
+      --surface-hover: #18181b;
+      --surface-soft: #141417;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #fafafa;
+      --text-2: #a1a1aa;
+      --muted: #71717a;
+      --accent: #fafafa;
+      --win: #10b981;
+      --win-bg: rgba(16, 185, 129, 0.12);
+      --live: #f59e0b;
+      --live-bg: rgba(245, 158, 11, 0.12);
+      --info: #818cf8;
+      --info-bg: rgba(129, 140, 248, 0.12);
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    [data-theme="light"] {
+      --bg: #ffffff;
+      --surface: #fafafa;
+      --surface-hover: #f4f4f5;
+      --surface-soft: #f4f4f5;
+      --border: rgba(0, 0, 0, 0.08);
+      --border-strong: rgba(0, 0, 0, 0.15);
+      --text: #09090b;
+      --text-2: #52525b;
+      --muted: #71717a;
+      --accent: #09090b;
+      --win: #059669;
+      --win-bg: rgba(5, 150, 105, 0.10);
+      --live: #d97706;
+      --live-bg: rgba(217, 119, 6, 0.10);
+      --info: #4f46e5;
+      --info-bg: rgba(79, 70, 229, 0.09);
+    }
+
+    * { box-sizing: border-box; }
+    html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    /* Top Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      height: 54px;
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 900px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .wordmark {
+      font-weight: 600;
+      font-size: 14px;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-2);
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--win);
+    }
+    .dot.live {
+      background: var(--live);
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ghost-link, .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-2);
+      font-size: 12.5px;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .ghost-link:hover, .icon-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    /* Main Container */
+    main {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 44px 24px 96px;
+    }
+
+    /* Live Banner (quiet, Linear-style) */
+    .live-strip {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 16px;
+      margin-bottom: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .live-strip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .live-strip-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+    }
+    .live-strip-meta {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .thin-bar {
+      width: 100%;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+    }
+    .thin-bar-fill {
+      height: 100%;
+      background: var(--live);
+      transition: width 0.4s ease;
+    }
+
+    /* Hero Brief */
+    .hero {
+      margin-bottom: 44px;
+    }
+    .eyebrow {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      letter-spacing: 0.01em;
+      margin-bottom: 10px;
+    }
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(1.55rem, 3vw, 2.05rem);
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      color: var(--text);
+    }
+    .hero p {
+      margin: 12px 0 0;
+      font-size: 15px;
+      color: var(--text-2);
+      max-width: 68ch;
+      line-height: 1.6;
+    }
+
+    /* 3 Lessons */
+    .lessons-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+      margin-top: 26px;
+    }
+    .lesson-card {
+      padding: 16px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .lesson-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 6px;
+      letter-spacing: -0.01em;
+    }
+    .lesson-card p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-2);
+      line-height: 1.55;
+    }
+
+    /* Section Header */
+    .section {
+      margin-top: 52px;
+    }
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .section-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    .section-sub {
+      margin: 3px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Segmented Control */
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+    .segmented button {
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.14s, color 0.14s;
+    }
+    .segmented button:hover { color: var(--text); }
+    .segmented button.active {
+      background: var(--surface-hover);
+      color: var(--text);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    /* Clean Linear-style List */
+    .list-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .track-item {
+      border-bottom: 1px solid var(--border);
+    }
+    .track-item:last-child { border-bottom: none; }
+    .track-row {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) 150px auto;
+      align-items: center;
+      gap: 14px;
+      padding: 15px 18px;
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .track-row:hover { background: var(--surface-hover); }
+    @media (max-width: 680px) {
+      .track-row { grid-template-columns: 40px minmax(0, 1fr); }
+      .track-meter-col, .track-link-col { grid-column: 2; }
+    }
+
+    .code-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 24px;
+      width: 38px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      color: var(--text-2);
+      background: var(--bg);
+    }
+    .code-pill.win { color: var(--win); border-color: color-mix(in srgb, var(--win) 40%, transparent); background: var(--win-bg); }
+    .code-pill.live { color: var(--live); border-color: color-mix(in srgb, var(--live) 40%, transparent); background: var(--live-bg); }
+
+    .track-main-title {
+      font-weight: 500;
+      font-size: 14px;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .track-verdict {
+      font-size: 12.5px;
+      color: var(--text-2);
+      margin-top: 2px;
+    }
+
+    .track-meter-col {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 5px;
+    }
+    .score-tag {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-2);
+    }
+    .score-tag.win { color: var(--win); }
+    .score-tag.live { color: var(--live); }
+    .mini-meter {
+      width: 110px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+    }
+    .mini-meter-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--text-2);
+    }
+    .mini-meter-fill.win { background: var(--win); }
+    .mini-meter-fill.live { background: var(--live); }
+
+    .row-link {
+      font-size: 12.5px;
+      color: var(--muted);
+      text-decoration: none;
+      padding: 4px 8px;
+      border-radius: 6px;
+      white-space: nowrap;
+      transition: color 0.12s, background 0.12s;
+    }
+    .row-link:hover { color: var(--text); background: var(--bg); }
+
+    /* Inline Expanded Intuition */
+    .track-drawer {
+      display: none;
+      padding: 0 18px 16px 76px;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+    .track-item.open .track-drawer { display: block; }
+    .track-drawer-inner {
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .track-drawer-meta {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Qualitative Probe Showcase */
+    .probe-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      padding: 20px;
+    }
+    .probe-prompts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+    .probe-pill {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-2);
+      font-size: 12.5px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .probe-pill:hover { color: var(--text); border-color: var(--border-strong); }
+    .probe-pill.active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+      font-weight: 500;
+    }
+    .probe-output {
+      font-size: 15px;
+      line-height: 1.65;
+      padding: 16px 18px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    .probe-output .prompt-txt { color: var(--muted); }
+    .probe-output .gen-txt { color: var(--text); }
+    .probe-probs {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .prob-item {
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .prob-top {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 5px;
+    }
+    .prob-bar {
+      height: 3px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+    }
+    .prob-bar > span {
+      display: block;
+      height: 100%;
+      background: var(--text);
+    }
+
+    /* Collapsible Technical Details (closed by default!) */
+    details.tech-drawer {
+      margin-top: 56px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    details.tech-drawer > summary {
+      list-style: none;
+      padding: 14px 18px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-2);
+      user-select: none;
+    }
+    details.tech-drawer > summary::-webkit-details-marker { display: none; }
+    details.tech-drawer > summary:hover { color: var(--text); background: var(--surface-hover); }
+    .tech-body {
+      padding: 0 18px 20px;
+      border-top: 1px solid var(--border);
+    }
+    .tech-chart-wrap {
+      margin-top: 16px;
+    }
+    .chart-svg {
+      width: 100%;
+      height: 250px;
+      display: block;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+    }
+
+    .tech-table-wrap {
+      margin-top: 20px;
+      overflow-x: auto;
+    }
+    table.tech-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    table.tech-table th, table.tech-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      white-space: nowrap;
+    }
+    table.tech-table th {
+      color: var(--muted);
+      font-weight: 500;
+      font-size: 11.5px;
+    }
+    table.tech-table td.num, table.tech-table th.num {
+      text-align: right;
+      font-family: var(--mono);
+    }
+
+    .tooltip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 100;
+      display: none;
+      padding: 7px 10px;
+      border-radius: 7px;
+      background: var(--text);
+      color: var(--bg);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.45;
+    }
+
+    footer {
+      margin-top: 56px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    footer a { color: var(--text-2); text-decoration: none; }
+    footer a:hover { color: var(--text); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="wordmark">rsilab</span>
+        <span class="status-chip" id="statusChip">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">Chargement…</span>
+        </span>
+      </div>
+      <div class="top-actions">
+        <a class="ghost-link" href="artifacts/index.html">Fiches 7 Pistes ↗</a>
+        <button class="icon-btn" id="themeBtn" onclick="toggleTheme()" title="Changer de thème">☀</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div id="liveContainer"></div>
+
+    <section class="hero">
+      <div class="eyebrow" id="heroEyebrow">Synthèse du laboratoire</div>
+      <h1 id="heroHeadline">Chargement du laboratoire…</h1>
+      <p id="heroSubheadline"></p>
+      <div class="lessons-grid" id="lessonsGrid"></div>
+    </section>
+
+    <section class="section" id="rankingSection">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">Les pistes testées</h2>
+          <p class="section-sub" id="viewSubtitle"></p>
+        </div>
+        <div class="segmented" id="viewTabs"></div>
+      </div>
+      <div class="list-box" id="trackList"></div>
+    </section>
+
+    <section class="section" id="probeSection" style="display:none;">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">Voir le modèle parler</h2>
+          <p class="section-sub" id="probeSubtitle">Ce que le modèle prédit concrètement, mot par mot.</p>
+        </div>
+        <div class="segmented" id="probeModelTabs"></div>
+      </div>
+      <div class="probe-card" id="probeCard"></div>
+    </section>
+
+    <details class="tech-drawer" id="techDrawer">
+      <summary>
+        <span>▸ Détails techniques — Courbe Iso-FLOPs &amp; registre complet des runs</span>
+        <span id="techSummaryCount" style="font-family:var(--mono); font-size:11.5px;"></span>
+      </summary>
+      <div class="tech-body">
+        <div class="tech-chart-wrap">
+          <p class="section-sub" style="margin:0 0 8px;">Courbe Iso-FLOPs (FineWeb-Edu) — plus bas = meilleur apprentissage à calcul égal.</p>
+          <div id="techChart"></div>
+          <div class="legend" id="techLegend"></div>
+        </div>
+        <div class="tech-table-wrap" id="techTableWrap"></div>
+      </div>
+    </details>
+
+    <footer>
+      <span id="footerMeta">rsilab · RTX 5080</span>
+      <span><a href="artifacts/index.html">Explorer les 7 fiches interactives →</a></span>
+    </footer>
+  </main>
+
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    /*__RSILAB_BOOTSTRAP__*/
+
+    const LINE_COLORS = ['#10b981', '#818cf8', '#f59e0b', '#ec4899', '#06b6d4', '#a1a1aa'];
+
+    let STATE = null;
+    let ACTIVE_VIEW = null;
+    let OPEN_DRAWERS = new Set();
+    let ACTIVE_PROBE_MODEL = 0;
+    let ACTIVE_PROBE_PROMPT = 0;
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    function fmtDuration(s) {
+      if (!s || s <= 0) return '—';
+      if (s < 60) return Math.round(s) + 's';
+      const m = Math.floor(s / 60), r = Math.floor(s % 60);
+      if (m < 60) return `${m}m ${String(r).padStart(2, '0')}s`;
+      return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+    }
+
+    function fmtFlops(f) {
+      if (!f) return '0';
+      if (f >= 1e15) return (f / 1e15).toFixed(1) + ' PF';
+      if (f >= 1e12) return (f / 1e12).toFixed(0) + ' TF';
+      return f.toExponential(1);
+    }
+
+    function initTheme() {
+      const saved = localStorage.getItem('rsilab_studio_theme') || 'dark';
+      document.documentElement.setAttribute('data-theme', saved);
+      document.getElementById('themeBtn').textContent = saved === 'dark' ? '☀' : '☾';
+    }
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('rsilab_studio_theme', next);
+      document.getElementById('themeBtn').textContent = next === 'dark' ? '☀' : '☾';
+    }
+
+    function showTip(evt, html) {
+      const t = document.getElementById('tooltip');
+      t.innerHTML = html;
+      t.style.display = 'block';
+      t.style.left = Math.min(window.innerWidth - 260, evt.clientX + 12) + 'px';
+      t.style.top = Math.min(window.innerHeight - 90, evt.clientY + 12) + 'px';
+    }
+    function hideTip() { document.getElementById('tooltip').style.display = 'none'; }
+
+    function renderTopbar() {
+      const ov = STATE.overview;
+      const gpu = STATE.gpu || {};
+      const dot = document.getElementById('statusDot');
+      const txt = document.getElementById('statusText');
+
+      if (ov.active_runs > 0) {
+        dot.className = 'dot live';
+        const gpuPart = gpu.available ? ` · GPU ${Math.round(gpu.util_pct || 0)}%` : '';
+        txt.textContent = `En cours${gpuPart}`;
+      } else {
+        dot.className = 'dot';
+        const gpuPart = gpu.available ? `RTX 5080 · ${Math.round(gpu.temp_c || 0)}°C` : `${ov.completed_runs} expériences`;
+        txt.textContent = gpuPart;
+      }
+
+      document.getElementById('footerMeta').textContent =
+        `Mis à jour à ${STATE.generated_at} · ${(ov.total_tokens_trained / 1e6).toFixed(0)}M tokens · ${fmtDuration(ov.total_gpu_seconds)} GPU`;
+    }
+
+    function renderLive() {
+      const active = STATE.runs.filter(r => r.status === 'running');
+      const box = document.getElementById('liveContainer');
+      if (!active.length) { box.innerHTML = ''; return; }
+
+      const gpu = STATE.gpu || {};
+      const gpuTxt = gpu.available
+        ? ` · VRAM ${(gpu.mem_used_mb / 1024).toFixed(1)}/${(gpu.mem_total_mb / 1024).toFixed(0)} Go · ${Math.round(gpu.power_w || 0)}W`
+        : '';
+
+      box.innerHTML = active.map(r => `
+        <div class="live-strip">
+          <div class="live-strip-top">
+            <span class="live-strip-title">
+              <span class="dot live"></span>
+              <span>Entraînement en cours : ${esc(r.run_name)}</span>
+            </span>
+            <span class="live-strip-meta">
+              ${r.current_step}/${r.max_steps || '?'} (${r.progress_pct}%) · ETA ${fmtDuration(r.eta_s)}${gpuTxt}
+            </span>
+          </div>
+          <div class="thin-bar"><div class="thin-bar-fill" style="width:${r.progress_pct}%"></div></div>
+        </div>
+      `).join('');
+    }
+
+    function renderHero() {
+      const n = STATE.narrative || {};
+      const ov = STATE.overview;
+      document.getElementById('heroEyebrow').textContent =
+        `Synthèse · ${ov.tested_arches.length} architectures évaluées sur ta RTX 5080`;
+      document.getElementById('heroHeadline').textContent = n.headline || 'Laboratoire rsilab';
+      document.getElementById('heroSubheadline').textContent = n.subheadline || '';
+
+      const lessons = n.lessons || [];
+      document.getElementById('lessonsGrid').innerHTML = lessons.map(l => {
+        const dotColor = l.kind === 'win' ? 'var(--win)' : (l.kind === 'live' ? 'var(--live)' : 'var(--info)');
+        return `
+          <div class="lesson-card">
+            <div class="lesson-head">
+              <span class="dot" style="background:${dotColor};"></span>
+              <span>${esc(l.title)}</span>
+            </div>
+            <p>${esc(l.text)}</p>
+          </div>`;
+      }).join('');
+    }
+
+    function toggleDrawer(id) {
+      if (OPEN_DRAWERS.has(id)) OPEN_DRAWERS.delete(id);
+      else OPEN_DRAWERS.add(id);
+      renderRanking();
+    }
+
+    function renderRanking() {
+      const views = (STATE.narrative && STATE.narrative.views) || [];
+      if (!views.length) {
+        document.getElementById('rankingSection').style.display = 'none';
+        return;
+      }
+      document.getElementById('rankingSection').style.display = 'block';
+      if (!ACTIVE_VIEW || !views.some(v => v.id === ACTIVE_VIEW)) {
+        ACTIVE_VIEW = views[0].id;
+      }
+
+      document.getElementById('viewTabs').innerHTML = views.map(v => `
+        <button class="${v.id === ACTIVE_VIEW ? 'active' : ''}"
+          onclick="ACTIVE_VIEW='${esc(v.id)}'; renderRanking();">
+          ${esc(v.label)}
+        </button>
+      `).join('');
+
+      const view = views.find(v => v.id === ACTIVE_VIEW);
+      document.getElementById('viewSubtitle').textContent = view.subtitle || '';
+
+      const archs = STATE.architectures || {};
+      document.getElementById('trackList').innerHTML = view.rows.map(row => {
+        const isOpen = OPEN_DRAWERS.has(row.run_id);
+        const card = archs[row.arch] || {};
+        const pillCls = row.tone === 'win' ? 'win' : (row.tone === 'live' ? 'live' : '');
+        const linkHtml = row.artifact_href
+          ? `<a class="row-link" href="${esc(row.artifact_href)}" onclick="event.stopPropagation()">Fiche →</a>`
+          : `<span class="row-link" style="opacity:0.45;">Réf.</span>`;
+
+        return `
+          <div class="track-item ${isOpen ? 'open' : ''}">
+            <div class="track-row" onclick="toggleDrawer('${esc(row.run_id)}')">
+              <div><span class="code-pill ${pillCls}">${esc(row.code)}</span></div>
+              <div>
+                <div class="track-main-title">${esc(row.title)}</div>
+                <div class="track-verdict">${esc(row.verdict)}</div>
+              </div>
+              <div class="track-meter-col">
+                <span class="score-tag ${pillCls}">${esc(row.score_label)}</span>
+                <div class="mini-meter"><div class="mini-meter-fill ${pillCls}" style="width:${row.score_pct}%"></div></div>
+              </div>
+              <div class="track-link-col">${linkHtml}</div>
+            </div>
+            <div class="track-drawer">
+              <div class="track-drawer-inner">
+                <div><strong>L'idée :</strong> ${esc(card.analogy || row.tagline)}</div>
+                ${card.pitfall ? `<div><strong>À surveiller :</strong> ${esc(card.pitfall)}</div>` : ''}
+                <div class="track-drawer-meta">${esc(row.run_name)}${row.meta ? ' · ' + esc(row.meta) : ''}</div>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderProbes() {
+      const probed = (STATE.narrative && STATE.narrative.probed) || [];
+      const sec = document.getElementById('probeSection');
+      if (!probed.length) { sec.style.display = 'none'; return; }
+      sec.style.display = 'block';
+
+      if (ACTIVE_PROBE_MODEL >= probed.length) ACTIVE_PROBE_MODEL = 0;
+      const model = probed[ACTIVE_PROBE_MODEL];
+      const samples = model.samples || [];
+      if (ACTIVE_PROBE_PROMPT >= samples.length) ACTIVE_PROBE_PROMPT = 0;
+      const s = samples[ACTIVE_PROBE_PROMPT];
+
+      document.getElementById('probeModelTabs').innerHTML = probed.length > 1
+        ? probed.map((m, idx) => `
+            <button class="${idx === ACTIVE_PROBE_MODEL ? 'active' : ''}"
+              onclick="ACTIVE_PROBE_MODEL=${idx}; renderProbes();">
+              ${esc(m.code)} · ${esc(m.title)}
+            </button>`).join('')
+        : `<span class="status-chip" style="border:none;background:transparent;">${esc(model.title)} · step ${model.step}</span>`;
+
+      document.getElementById('probeCard').innerHTML = `
+        <div class="probe-prompts">
+          ${samples.map((item, idx) => `
+            <button class="probe-pill ${idx === ACTIVE_PROBE_PROMPT ? 'active' : ''}"
+              onclick="ACTIVE_PROBE_PROMPT=${idx}; renderProbes();">
+              « ${esc(item.prompt)}… »
+            </button>
+          `).join('')}
+        </div>
+        <div class="probe-output">
+          <span class="prompt-txt">${esc(s.prompt)}</span><span class="gen-txt">${esc(s.completion)}</span>
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-bottom:10px;">
+          Au mot suivant, le modèle hésite entre environ <strong>${Math.round(s.effective_choices)} mots</strong>. Ses premiers choix :
+        </div>
+        <div class="probe-probs">
+          ${(s.top5_next || []).slice(0, 4).map(t => `
+            <div class="prob-item">
+              <div class="prob-top">
+                <span>${esc(t.token.trim() || '␣')}</span>
+                <span style="color:var(--text-2)">${t.prob_pct.toFixed(1)}%</span>
+              </div>
+              <div class="prob-bar"><span style="width:${Math.min(100, t.prob_pct * 4)}%"></span></div>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    function renderTechnicalDrawer() {
+      const runs = STATE.runs || [];
+      document.getElementById('techSummaryCount').textContent = `${runs.length} runs`;
+
+      // Minimalist Iso-FLOPs SVG chart for FineWeb BPE runs
+      const fw = runs.filter(r => r.family_id === 'fineweb_bpe' && (r.eval_curve || []).length >= 2);
+      const chartBox = document.getElementById('techChart');
+      const legendBox = document.getElementById('techLegend');
+
+      if (!fw.length) {
+        chartBox.innerHTML = '<p class="section-sub">Aucune courbe FineWeb-Edu disponible.</p>';
+        legendBox.innerHTML = '';
+      } else {
+        const W = 820, H = 240, padL = 48, padR = 16, padT = 14, padB = 30;
+        const pW = W - padL - padR, pH = H - padT - padB;
+        const pts = [];
+        fw.forEach(r => r.eval_curve.forEach(p => { if (p.flops_seen && p.val_loss) pts.push({ x: p.flops_seen, y: p.val_loss }); }));
+        let xMin = Math.min(...pts.map(p => p.x)), xMax = Math.max(...pts.map(p => p.x));
+        let yMin = Math.min(...pts.map(p => p.y)), yMax = Math.max(...pts.map(p => p.y));
+        if (xMin === xMax) xMax += 1;
+        const yp = (yMax - yMin) * 0.1 || 0.2;
+        yMin = Math.max(0, yMin - yp); yMax += yp;
+        const sx = x => padL + ((x - xMin) / (xMax - xMin)) * pW;
+        const sy = y => padT + pH - ((y - yMin) / (yMax - yMin)) * pH;
+
+        let svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}">`;
+        for (let i = 0; i <= 3; i++) {
+          const yv = yMin + (i / 3) * (yMax - yMin), yy = sy(yv);
+          svg += `<line x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}" stroke="currentColor" stroke-opacity="0.08" />`;
+          svg += `<text x="${padL - 8}" y="${yy + 4}" text-anchor="end" fill="currentColor" fill-opacity="0.45" font-size="10.5" font-family="monospace">${yv.toFixed(2)}</text>`;
+        }
+        for (let i = 0; i <= 3; i++) {
+          const xv = xMin + (i / 3) * (xMax - xMin), xx = sx(xv);
+          svg += `<text x="${xx}" y="${H - 8}" text-anchor="middle" fill="currentColor" fill-opacity="0.45" font-size="10.5" font-family="monospace">${fmtFlops(xv)}</text>`;
+        }
+        fw.forEach((r, idx) => {
+          const col = LINE_COLORS[idx % LINE_COLORS.length];
+          const cpts = r.eval_curve.filter(p => p.flops_seen && p.val_loss);
+          const d = cpts.map((p, i) => `${i === 0 ? 'M' : 'L'}${sx(p.flops_seen).toFixed(1)},${sy(p.val_loss).toFixed(1)}`).join(' ');
+          const dash = r.arch === 'baseline_gpt' ? ' stroke-dasharray="4,4"' : '';
+          svg += `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.8"${dash} />`;
+          cpts.forEach(p => {
+            const tip = esc(`${r.run_name}<br>loss ${p.val_loss.toFixed(3)} · ${fmtFlops(p.flops_seen)}`);
+            svg += `<circle cx="${sx(p.flops_seen).toFixed(1)}" cy="${sy(p.val_loss).toFixed(1)}" r="3" fill="${col}"
+              onmouseenter="showTip(event,'${tip}')" onmousemove="showTip(event,'${tip}')" onmouseleave="hideTip()" />`;
+          });
+        });
+        svg += '</svg>';
+        chartBox.innerHTML = svg;
+        legendBox.innerHTML = fw.map((r, idx) =>
+          `<span class="legend-item"><span class="legend-dot" style="background:${LINE_COLORS[idx % LINE_COLORS.length]}"></span>${esc(r.run_name)}</span>`
+        ).join('');
+      }
+
+      document.getElementById('techTableWrap').innerHTML = `
+        <table class="tech-table">
+          <thead>
+            <tr>
+              <th>Run</th><th>Arch</th><th>Statut</th>
+              <th class="num">Params</th><th class="num">Loss</th>
+              <th class="num">BPB</th><th class="num">Tok/s</th><th class="num">VRAM</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${runs.map(r => `
+              <tr>
+                <td style="font-family:var(--mono);">${esc(r.run_name)}</td>
+                <td style="color:var(--text-2);">${esc(r.arch)}</td>
+                <td style="color:var(--text-2);">${esc(r.status)}</td>
+                <td class="num">${r.params_total ? (r.params_total / 1e6).toFixed(2) + 'M' : '—'}</td>
+                <td class="num">${r.best_val_loss !== null ? r.best_val_loss.toFixed(4) : '—'}</td>
+                <td class="num">${r.best_bpb !== null ? r.best_bpb.toFixed(3) : '—'}</td>
+                <td class="num">${r.avg_tok_per_sec ? Math.round(r.avg_tok_per_sec).toLocaleString('fr-FR') : '—'}</td>
+                <td class="num">${r.peak_vram_mb ? Math.round(r.peak_vram_mb) + ' Mo' : '—'}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    function renderAll() {
+      renderTopbar();
+      renderLive();
+      renderHero();
+      renderRanking();
+      renderProbes();
+      renderTechnicalDrawer();
+    }
+
+    async function refresh() {
+      if (window.RSILAB_BOOTSTRAP) {
+        STATE = window.RSILAB_BOOTSTRAP;
+        renderAll();
+        return;
+      }
+      try {
+        const res = await fetch('/api/state', { cache: 'no-store' });
+        if (!res.ok) return;
+        STATE = await res.json();
+        renderAll();
+      } catch (_) {}
+    }
+
+    initTheme();
+    refresh();
+    if (!window.RSILAB_BOOTSTRAP) {
+      setInterval(refresh, 5000);
+    }
+  </script>
+</body>
+</html>

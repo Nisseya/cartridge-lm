@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>02 · Cerveau vs Disque Dur (PKM) — rsilab</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <article class="article">
+    <div class="kicker">Piste 02 · Séparer Raisonnement Dense &amp; Mémoire Creuse</div>
+    <h1>Cerveau vs Disque Dur — Product Key Memory</h1>
+    <p class="lead">
+      Dans un Transformer, près de deux tiers des paramètres vivent dans les couches FFN et servent de base de données
+      clé-valeur géante relue à chaque token. La <strong>Product Key Memory (PKM)</strong> extrait ce savoir dans une table
+      creuse adressable dont <strong>99.9 % des poids restent froids</strong> sur chaque forward pass.
+    </p>
+
+    <div class="metric-strip" id="strip"></div>
+
+    <h2>Le mécanisme : adressage factorisé en <i>O</i>(√<i>K</i>)</h2>
+    <p>
+      Au lieu de comparer une requête <i>q</i> aux <i>K</i> = 16 384 cases mémoire une par une, on coupe <i>q</i> en deux
+      moitiés (<i>q</i><sub>1</sub>, <i>q</i><sub>2</sub>) qui interrogent deux petites tables de sous-clés de taille
+      √<i>K</i> = 128 chacune. Seules les <strong>16 cases gagnantes du produit cartésien</strong> sont effectivement lues.
+    </p>
+    <div class="eq-block">
+      Indices actifs = Top-<i>k</i><sub>(i,j)</sub> ( <i>q</i><sub>1</sub> · <i>c</i><sub>1,i</sub> + <i>q</i><sub>2</sub> · <i>c</i><sub>2,j</sub> )
+      &nbsp;&nbsp;|&nbsp;&nbsp;
+      Sortie = ∑<sub>m ∈ Top-k</sub> softmax(<i>s</i><sub>m</sub>) · <i>V</i>[<i>m</i>]
+    </div>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 1</span>Projection 16×16 de la grille Product Key (clic pour simuler un token)</div>
+        <button class="ctrl-btn" id="btnNextTok">Interroger un autre token</button>
+      </div>
+      <div style="display:grid;grid-template-columns:minmax(220px,360px) 1fr;gap:28px;align-items:center">
+        <div id="pkmGrid" style="display:grid;grid-template-columns:repeat(16,1fr);gap:2px;padding:8px;background:var(--paper);border:1px solid var(--rule)"></div>
+        <div id="pkmReadout"></div>
+      </div>
+      <figcaption>
+        Les lignes teintées représentent les top sous-clés <i>q</i><sub>1</sub>, les colonnes les top sous-clés <i>q</i><sub>2</sub>,
+        et les intersections vertes les seules valeurs effectivement lues. Dans notre run FineWeb-Edu, la grille réelle fait
+        128 × 128 = 16 384 cases par couche PKM (soit 0.098 % actif par token).
+      </figcaption>
+    </figure>
+
+    <h2>Résultats mesurés sur FineWeb-Edu</h2>
+    <p>
+      Avec un petit « cerveau » de seulement <strong>4 couches denses</strong> complété par 2 couches PKM (32 768 slots froids,
+      12.6 M paramètres froids), <code>fw_t2_pkm_4L</code> <strong>bat à la fois la baseline 4L ET la baseline 6L</strong>
+      tout en dépensant <strong>26 % de FLOPs actifs en moins</strong> que la 6L.
+    </p>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 2</span>PKM 4L face aux baselines denses 4L et 6L (Iso-FLOPs)</div>
+      </div>
+      <div id="pkmChart"></div>
+      <figcaption>
+        Courbe de validation en fonction des FLOPs actifs cumulés (la table mémoire froide n'est pas comptée dans les FLOPs
+        puisque &gt; 99.9 % des lignes ne sont jamais touchées). PKM domine toute la trajectoire.
+      </figcaption>
+    </figure>
+
+    <h2>Ce qui marche vs. ce qui coince</h2>
+    <div class="split-2">
+      <div class="split-col">
+        <div class="col-label pro">Les gains vérifiés</div>
+        <ul class="ed-list">
+          <li><strong>Meilleur score global sur FineWeb-Edu</strong> : bat la baseline 6L en utilisant 26 % de FLOPs en moins.</li>
+          <li><strong>Passage à l'échelle quasi gratuit en FLOPs</strong> : doubler le nombre de cases de 16k à 65k ne touche quasiment pas au calcul par token.</li>
+          <li><strong>Architecture taillée pour la RAM hôte</strong> : à grande échelle, la table froide peut résider dans tes 48 Go de RAM CPU sans saturer la VRAM GPU.</li>
+        </ul>
+      </div>
+      <div class="split-col">
+        <div class="col-label con">Les limites observées</div>
+        <ul class="ed-list">
+          <li><strong>Mémoire d'optimiseur en entraînement</strong> : AdamW stocke 2 états FP32 pour chaque case mémoire (+1.1 Go VRAM ici) ; au-delà de 100M cases, il faut un optimiseur creux ou CPU-offload.</li>
+          <li><strong>Accès mémoire moins réguliers qu'un GEMM</strong> : débit mesuré à ~137k tok/s contre ~208k tok/s pour la 4L pure.</li>
+          <li><strong>Collapsus de slots possible</strong> : sans <code>RMSNorm</code> sur la requête <i>q</i>, quelques cases monopolisent la table.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="ed-note">
+      <span class="note-tag">Verdict pour un run 12h / H100</span>
+      <strong>Candidat n°1 de toute la campagne.</strong> Sur un run de 10–12h (2.5 B tokens FineWeb-Edu), un modèle 8 couches + 2 couches PKM (256×256 = 65 536 slots) offre le meilleur levier qualité/FLOPs du labo.
+    </div>
+
+    <footer class="page-foot">
+      <a href="track1_looped.html">← 01 · LoopedGPT</a>
+      <a href="track3_patching.html">03 · Dynamic Entropy Patching →</a>
+    </footer>
+  </article>
+
+  <script src="../data/benchmarks.js"></script>
+  <script src="shared.js"></script>
+  <script>
+    EdUI.initPage("t2");
+    const fw = window.RSILAB_DATA.fineweb_runs;
+    const pkm = fw.fw_t2_pkm_4L, b6 = fw.fw_baseline_6L, b4 = fw.fw_baseline_4L;
+    const INKS = EdUI.INKS;
+
+    document.getElementById("strip").innerHTML = [
+      { k: "Val Loss · PKM 4L", v: EdUI.fmtNum(pkm.best_val_loss, 4), cls: "forest", sub: `Bat 6L (${EdUI.fmtNum(b6.best_val_loss, 4)}) et 4L (${EdUI.fmtNum(b4.best_val_loss, 4)})` },
+      { k: "FLOPs actifs vs 6L", v: "−" + Math.round((1 - pkm.flops_seen / b6.flops_seen) * 100) + " %", cls: "accent", sub: `${EdUI.fmtSI(pkm.flops_seen)} vs ${EdUI.fmtSI(b6.flops_seen)}` },
+      { k: "Part active / token", v: "0.098 %", cls: "", sub: "16 slots lus sur 16 384 par couche" },
+      { k: "Débit RTX 5080", v: EdUI.fmtInt(pkm.avg_tok_per_sec), cls: "", sub: "tok/s en BF16" },
+    ]
+      .map((m) => `<div class="metric-cell"><div class="metric-k">${m.k}</div><div class="metric-v ${m.cls}">${m.v}</div><div class="metric-sub">${m.sub}</div></div>`)
+      .join("");
+
+    const SAMPLES = [
+      { tok: "« Paris »", note: "Active des slots géographiques / historiques dans la table froide." },
+      { tok: "« mitochondria »", note: "Interroge un petit cluster biologie sans réveiller les 16 368 autres slots." },
+      { tok: "« def quicksort »", note: "Le cerveau dense gère la syntaxe ; PKM injecte les idiomes Python." },
+      { tok: "« 1789 »", note: "Rappel factuel pur stocké hors des FFN denses." },
+    ];
+    let sIdx = 0;
+    function drawGrid() {
+      const sample = SAMPLES[sIdx % SAMPLES.length];
+      sIdx++;
+      const rows = new Set(), cols = new Set();
+      while (rows.size < 4) rows.add(Math.floor(Math.random() * 16));
+      while (cols.size < 4) cols.add(Math.floor(Math.random() * 16));
+      let cells = "";
+      for (let r = 0; r < 16; r++) {
+        for (let c = 0; c < 16; c++) {
+          const hit = rows.has(r) && cols.has(c);
+          const line = rows.has(r) || cols.has(c);
+          const bg = hit ? "var(--forest)" : line ? "var(--slate-tint)" : "var(--surface)";
+          cells += `<div style="aspect-ratio:1;background:${bg};border:1px solid var(--rule);transition:background 0.2s"></div>`;
+        }
+      }
+      document.getElementById("pkmGrid").innerHTML = cells;
+      document.getElementById("pkmReadout").innerHTML = `
+        <div class="metric-k">Requête courante</div>
+        <div style="font-family:var(--serif);font-size:1.55rem;font-weight:700;margin:4px 0 10px">${sample.tok}</div>
+        <p style="font-size:0.88rem;margin:0 0 12px">${sample.note}</p>
+        <div style="font-family:var(--mono);font-size:0.78rem;color:var(--muted);line-height:1.7">
+          <div>Lignes retenues (<i>q</i><sub>1</sub>) : <strong>4 / 16</strong></div>
+          <div>Colonnes retenues (<i>q</i><sub>2</sub>) : <strong>4 / 16</strong></div>
+          <div style="color:var(--forest)">Cases lues : <strong>16</strong> · Froides : <strong>99.90 %</strong></div>
+        </div>
+      `;
+    }
+    document.getElementById("btnNextTok").addEventListener("click", drawGrid);
+    drawGrid();
+
+    EdUI.renderLineChart(
+      "#pkmChart",
+      [
+        { label: "Baseline 6L (dense)", color: INKS.charcoal, dashed: true, points: b6.eval_curve.map((p) => ({ x: p.flops_seen, y: p.val_loss })) },
+        { label: "Baseline 4L (cerveau seul)", color: INKS.stone, dashed: true, points: b4.eval_curve.map((p) => ({ x: p.flops_seen, y: p.val_loss })) },
+        { label: "PKM 4L (cerveau + 32k slots froids)", color: INKS.forest, points: pkm.eval_curve.map((p) => ({ x: p.flops_seen, y: p.val_loss })) },
+      ],
+      { xLabel: "FLOPs actifs cumulés", yLabel: "Validation Loss (↓)" }
+    );
+  </script>
+</body>
+</html>

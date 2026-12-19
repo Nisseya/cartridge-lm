@@ -1,0 +1,45 @@
+# FineWeb-Edu ~125M params Baseline Transformer (Run long ~8-12h sur RTX 5080 16Go BF16 + Triton)
+# Budget Chinchilla-optimal : ~125M params x 20 = 2.5 milliards de tokens (~1.9e18 FLOPs).
+# Prérequis (~5 Go sur disque en uint16) :
+#   uv run python scripts/prepare_data.py --dataset fineweb-edu --max-tokens 2500000000 --val-tokens 10000000
+notes: "Run long Chinchilla-optimal (~125M params, 2.5B tokens FineWeb-Edu, ~8-12h sur RTX 5080 avec torch.compile)."
+tags: ["fineweb-edu", "baseline", "125m", "12h", "chinchilla"]
+
+model:
+  arch: baseline_gpt
+  vocab_size: 50304
+  n_layer: 12
+  n_head: 12
+  n_kv_head: 4
+  d_model: 768
+  max_seq_len: 1024
+  dropout: 0.0
+  tie_embeddings: true
+  qk_norm: true
+
+data:
+  source: memmap
+  data_dir: data/fineweb-edu-2.5b
+  seq_len: 1024
+  tokenizer: gpt2
+  num_workers: 4
+
+train:
+  run_name: fineweb_125m_12h_baseline
+  output_dir: runs
+  seed: 1337
+  # 16 * 16 * 1024 = 262,144 tokens/step -> 9,600 steps = 2.517B tokens
+  max_steps: 9600
+  batch_size: 16
+  grad_accum_steps: 16
+  lr: 6.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  warmup_steps: 300
+  precision: bf16
+  compile_model: true
+  eval_interval: 400
+  eval_batches: 32
+  log_interval: 25
+  save_interval: 1000
+  use_tensorboard: true

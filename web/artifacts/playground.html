@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>rsilab — Banc d’essai interactif (Code Python &amp; Texte)</title>
+  <link rel="stylesheet" href="/shared.css" />
+  <style>
+    .pg-wrap { max-width: 1120px; margin: 0 auto; padding: 28px 24px 64px; }
+    .pg-header { border-bottom: 1px solid var(--rule); padding-bottom: 18px; margin-bottom: 24px; }
+    .pg-header h1 { font-family: var(--serif); font-size: 1.9rem; margin: 4px 0 8px; letter-spacing: -0.02em; }
+    .pg-header p { margin: 0; color: var(--ink-2); max-width: 78ch; font-size: 0.96rem; }
+    .kicker { font-family: var(--mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--accent); font-weight: 600; }
+
+    /* Editorial tabs */
+    .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--rule); margin-bottom: 22px; }
+    .tab-btn {
+      background: transparent; border: none; border-bottom: 2px solid transparent;
+      padding: 10px 16px; cursor: pointer; font-family: var(--sans); font-size: 0.9rem;
+      color: var(--muted); font-weight: 500; transition: color 0.15s, border-color 0.15s;
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Two-column editorial workspace */
+    .grid-py { display: grid; grid-template-columns: minmax(310px, 0.95fr) minmax(380px, 1.35fr); gap: 24px; align-items: start; }
+    @media (max-width: 880px) { .grid-py { grid-template-columns: 1fr; } }
+
+    .panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 18px 20px; }
+    .panel h2 { font-family: var(--serif); font-size: 1.12rem; margin: 0 0 10px; }
+    .panel-note { font-size: 0.82rem; color: var(--muted); margin: 0 0 12px; line-height: 1.5; }
+
+    .toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+    .btn {
+      font-family: var(--mono); font-size: 0.75rem; padding: 6px 11px; border-radius: 4px;
+      border: 1px solid var(--rule-strong); background: var(--paper); color: var(--ink);
+      cursor: pointer; transition: background 0.12s, border-color 0.12s;
+    }
+    .btn:hover { background: var(--inset); border-color: var(--ink-2); }
+    .btn-primary {
+      background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;
+    }
+    .btn-primary:hover { filter: brightness(1.06); background: var(--accent); border-color: var(--accent); }
+    .btn:disabled { opacity: 0.55; cursor: wait; }
+
+    textarea.code-input {
+      width: 100%; min-height: 330px; font-family: var(--mono); font-size: 0.83rem; line-height: 1.55;
+      padding: 12px 14px; border: 1px solid var(--rule-strong); border-radius: 4px;
+      background: var(--paper); color: var(--ink); resize: vertical; tab-size: 2;
+    }
+    textarea.code-input:focus { outline: none; border-color: var(--slate); }
+
+    .error-box {
+      margin-top: 10px; padding: 10px 12px; border-left: 3px solid var(--accent);
+      background: var(--accent-tint); color: var(--ink); font-size: 0.83rem; font-family: var(--mono);
+      display: none;
+    }
+
+    /* Score strip */
+    .score-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+    @media (max-width: 620px) { .score-strip { grid-template-columns: 1fr; } }
+    .score-box {
+      border: 1px solid var(--rule); border-radius: 5px; padding: 11px 13px; background: var(--paper);
+    }
+    .score-box.winner { border-color: var(--forest); background: var(--forest-tint); }
+    .score-name { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .score-val { font-family: var(--serif); font-size: 1.45rem; font-weight: 700; margin: 2px 0; color: var(--ink); }
+    .score-meta { font-family: var(--mono); font-size: 0.72rem; color: var(--ink-2); }
+
+    /* Execution trace table */
+    .trace-scroll { max-height: 360px; overflow: auto; border: 1px solid var(--rule); border-radius: 4px; }
+    table.trace-tbl { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.76rem; }
+    table.trace-tbl th {
+      position: sticky; top: 0; background: var(--inset); text-align: left;
+      padding: 7px 9px; border-bottom: 1px solid var(--rule-strong); color: var(--ink-2); font-weight: 600;
+    }
+    table.trace-tbl td { padding: 5px 9px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+    table.trace-tbl tr.final-row { background: var(--slate-tint); font-weight: 600; }
+    .ok { color: var(--forest); font-weight: 600; }
+    .bad { color: var(--accent); font-weight: 600; text-decoration: line-through; }
+
+    /* Cross-MoD Router Heatmap */
+    .heatmap-box {
+      margin-top: 16px; border-top: 1px solid var(--rule); padding-top: 14px;
+    }
+    .legend { display: flex; gap: 14px; flex-wrap: wrap; font-family: var(--mono); font-size: 0.72rem; color: var(--muted); margin-bottom: 10px; }
+    .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+    .tok-stream { display: flex; flex-wrap: wrap; gap: 3px; font-family: var(--mono); font-size: 0.75rem; line-height: 1.4; }
+    .tok {
+      padding: 2px 5px; border-radius: 3px; border: 1px solid transparent; white-space: pre;
+    }
+    .tok.d1 { background: var(--inset); color: var(--muted); }
+    .tok.d2 { background: var(--ochre-tint); border-color: color-mix(in srgb, var(--ochre) 35%, transparent); color: var(--ink); }
+    .tok.d3 { background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); font-weight: 600; }
+
+    /* Chat tab */
+    .chat-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 10px; font-family: var(--mono); font-size: 0.76rem; color: var(--ink-2); }
+    .chat-controls input[type="number"], .chat-controls input[type="range"] { vertical-align: middle; }
+    .chat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 18px; }
+    @media (max-width: 820px) { .chat-grid { grid-template-columns: 1fr; } }
+    .chat-card { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 15px 17px; }
+    .chat-card-head { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--rule); padding-bottom: 7px; margin-bottom: 10px; }
+    .chat-card-title { font-family: var(--mono); font-size: 0.78rem; font-weight: 600; color: var(--slate); }
+    .chat-card-stat { font-family: var(--mono); font-size: 0.71rem; color: var(--muted); }
+    .chat-body { font-family: var(--serif); font-size: 0.97rem; line-height: 1.6; color: var(--ink); }
+    .chat-prompt-echo { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="wordmark" href="/">rsilab <span>Playground Live</span></a>
+      <nav class="chapters">
+        <a href="/" class="active">Playground</a>
+        <a href="http://localhost:8766/" target="_blank" rel="noopener">Moniteur GPU</a>
+        <a href="http://localhost:8766/artifacts/index.html" target="_blank" rel="noopener">Rapports 7 Pistes</a>
+        <a href="http://localhost:8766/artifacts/ladder_anatomy.html" target="_blank" rel="noopener">Anatomie Ladder</a>
+      </nav>
+      <button class="theme-toggle" id="themeBtn" type="button">Theme</button>
+    </div>
+  </header>
+
+  <main class="pg-wrap">
+    <section class="pg-header">
+      <div class="kicker">Démonstrateur expérimental · RTX 5080</div>
+      <h1>Tester nos architectures en direct sur du code Python &amp; du texte</h1>
+      <p>
+        Compare en temps réel le Transformer classique (<strong>Baseline 8L</strong>), le <strong>Qwen4 Hybride</strong>
+        (Householder Exact-WY DeltaNet + GQA) et notre architecture découplée <strong>RAM-CPU Cross-MoD</strong>
+        (−25% de paramètres), avec visualisation en direct de la profondeur de réflexion par token.
+      </p>
+    </section>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="python" type="button">1 · Exécuteur de code Python &amp; Routeur Cross-MoD</button>
+      <button class="tab-btn" data-tab="chat" type="button">2 · Mini-Chatbot / Complétion Texte (Palier S · 700M tok)</button>
+    </div>
+
+    <!-- TAB 1: PYTHON CODE EXECUTOR -->
+    <section class="tab-panel active" id="tab-python">
+      <div class="grid-py">
+        <div class="panel">
+          <h2>Programme Python (arithmétique mod 16)</h2>
+          <p class="panel-note">
+            Modifie le code librement ou génère un programme plus long que la fenêtre d’entraînement (<strong>24 lignes = 1×</strong>,
+            <strong>48 lignes = 2× OOD</strong>, <strong>96 lignes = 4× OOD</strong>). Variables <code>a..f</code>, entiers <code>0..15</code>,
+            <code>if/else</code>, <code>a, b = b, a</code>, <code>for _ in range(k)</code>.
+          </p>
+          <div class="toolbar">
+            <button class="btn" type="button" onclick="genPy(6)">6 lignes</button>
+            <button class="btn" type="button" onclick="genPy(16)">16 lignes</button>
+            <button class="btn" type="button" onclick="genPy(24)">24L (train)</button>
+            <button class="btn" type="button" onclick="genPy(48)">48L (2× OOD)</button>
+            <button class="btn" type="button" onclick="genPy(96)">96L (4× OOD)</button>
+            <button class="btn btn-primary" id="runPyBtn" type="button" onclick="runPy()">Exécuter ▶</button>
+          </div>
+          <textarea class="code-input" id="pyCode" spellcheck="false"></textarea>
+          <div class="error-box" id="pyErr"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Résultats comparés vs vérité terrain Python</h2>
+          <div class="score-strip" id="scoreStrip">
+            <div class="score-box"><div class="score-name">Baseline 8L</div><div class="score-val">—</div><div class="score-meta">En attente</div></div>
+            <div class="score-box"><div class="score-name">Qwen4 Hybrid 8L</div><div class="score-val">—</div><div class="score-meta">En attente</div></div>
+            <div class="score-box"><div class="score-name">RAM-CPU Cross-MoD</div><div class="score-val">—</div><div class="score-meta">En attente</div></div>
+          </div>
+
+          <div class="trace-scroll">
+            <table class="trace-tbl">
+              <thead>
+                <tr>
+                  <th>Instruction Python</th>
+                  <th>Réel</th>
+                  <th>Baseline 8L</th>
+                  <th>Qwen4 Hybrid</th>
+                  <th>RAM-CPU</th>
+                </tr>
+              </thead>
+              <tbody id="traceBody">
+                <tr><td colspan="5" style="color:var(--muted);padding:14px;">Clique sur « Exécuter ▶ » pour lancer l’inférence sur les 3 modèles.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="heatmap-box">
+            <h2 style="font-size:0.98rem;margin-bottom:6px;">Carte thermique du routeur Cross-MoD (RAM-CPU)</h2>
+            <div class="legend">
+              <span><i class="swatch" style="background:var(--inset);border:1px solid var(--rule-strong)"></i>Boucle 1 (rapide)</span>
+              <span><i class="swatch" style="background:var(--ochre)"></i>Boucle 2 (top 50%)</span>
+              <span><i class="swatch" style="background:var(--accent)"></i>Boucle 3 (top 25% · raisonnement profond)</span>
+            </div>
+            <div class="tok-stream" id="pyHeatmap"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: TEXT COMPLETION / MINI-CHATBOT -->
+    <section class="tab-panel" id="tab-chat">
+      <div class="panel">
+        <h2>Complétion comparative — 4 modèles Palier S (FineWeb-Edu, 700M tokens)</h2>
+        <p class="panel-note">
+          Ces modèles de 50M–68M paramètres sont des modèles de base pré-entraînés sur du texte éducatif anglais (pas encore instruction-tuned).
+          Tape un début de phrase scientifique, historique ou technique pour comparer leur fluidité et voir quels tokens déclenchent 3 boucles dans S4.
+        </p>
+        <div class="toolbar">
+          <button class="btn" type="button" onclick="setPrompt('The discovery of DNA structure in 1953 revolutionized biology because')">ADN (1953)</button>
+          <button class="btn" type="button" onclick="setPrompt('When designing a modern graphics processor, engineers must carefully balance')">GPU / Hardware</button>
+          <button class="btn" type="button" onclick="setPrompt('In computer science, a hash table allows fast lookup by')">Hash table</button>
+          <button class="btn" type="button" onclick="setPrompt('The main difference between renewable energy and fossil fuels is that')">Énergie</button>
+        </div>
+        <textarea class="code-input" id="chatPrompt" style="min-height:84px;font-family:var(--serif);font-size:0.98rem;">The discovery of DNA structure in 1953 revolutionized biology because</textarea>
+        <div class="chat-controls">
+          <label>Tokens : <input id="chatTokens" type="number" value="60" min="16" max="120" style="width:62px;" /></label>
+          <label>Température : <input id="chatTemp" type="number" value="0.7" step="0.1" min="0.1" max="1.4" style="width:58px;" /></label>
+          <label>Top-k : <input id="chatTopk" type="number" value="40" min="1" max="100" style="width:58px;" /></label>
+          <button class="btn btn-primary" id="runChatBtn" type="button" onclick="runChat()">Générer sur les 4 modèles ▶</button>
+        </div>
+        <div class="error-box" id="chatErr"></div>
+
+        <div class="heatmap-box" id="chatHeatmapWrap" style="display:none;">
+          <div class="legend" style="margin-bottom:6px;">
+            <span><strong>Routeur MoD de S4 sur ton prompt :</strong></span>
+            <span><i class="swatch" style="background:var(--inset);border:1px solid var(--rule-strong)"></i>1 boucle</span>
+            <span><i class="swatch" style="background:var(--ochre)"></i>2 boucles</span>
+            <span><i class="swatch" style="background:var(--accent)"></i>3 boucles</span>
+          </div>
+          <div class="tok-stream" id="chatHeatmap"></div>
+        </div>
+      </div>
+
+      <div class="chat-grid" id="chatGrid"></div>
+    </section>
+  </main>
+
+  <script>
+    // Theme toggle
+    const themeBtn = document.getElementById("themeBtn");
+    if (localStorage.getItem("rsi-theme") === "dark") document.documentElement.setAttribute("data-theme", "dark");
+    themeBtn.addEventListener("click", () => {
+      const dark = document.documentElement.getAttribute("data-theme") === "dark";
+      document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+      localStorage.setItem("rsi-theme", dark ? "light" : "dark");
+    });
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+    async function genPy(nLines) {
+      const r = await fetch("/api/python/generate", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ n_lines: nLines })
+      });
+      const d = await r.json();
+      if (d.code) {
+        document.getElementById("pyCode").value = d.code;
+        runPy();
+      }
+    }
+
+    async function runPy() {
+      const btn = document.getElementById("runPyBtn");
+      const errBox = document.getElementById("pyErr");
+      errBox.style.display = "none";
+      btn.disabled = true;
+      btn.textContent = "Calcul…";
+      try {
+        const code = document.getElementById("pyCode").value;
+        const r = await fetch("/api/python/run", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ code })
+        });
+        const d = await r.json();
+        if (!r.ok || d.error) {
+          errBox.textContent = d.error || "Erreur d'exécution.";
+          errBox.style.display = "block";
+          return;
+        }
+        renderPyResults(d);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Exécuter ▶";
+      }
+    }
+
+    function renderPyResults(d) {
+      const order = [
+        ["baseline_8L", "Baseline 8L (Full Attn)"],
+        ["qwen4_hybrid_8L", "Qwen4 Hybrid 8L"],
+        ["ram_cpu_cross_mod", "RAM-CPU Cross-MoD (−25%)"],
+      ];
+      const strip = document.getElementById("scoreStrip");
+      strip.innerHTML = order.map(([key, label]) => {
+        const m = d.models[key];
+        if (!m) return "";
+        const win = m.trace_acc >= 95 && m.final_ok ? " winner" : "";
+        return `
+          <div class="score-box${win}">
+            <div class="score-name">${label}</div>
+            <div class="score-val">${m.trace_acc.toFixed(1)}%</div>
+            <div class="score-meta">
+              Trace ${m.trace_ok}/${m.trace_tot} · Final <strong>${m.final_ok ? "EXACT" : "FAUX"}</strong><br/>
+              ${(m.params/1e6).toFixed(2)}M params · ${m.ms} ms · ${d.num_tokens} tok
+            </div>
+          </div>`;
+      }).join("");
+
+      const tbody = document.getElementById("traceBody");
+      tbody.innerHTML = d.lines.map((ln, idx) => {
+        const gt = ln.gt.join(", ");
+        const cells = order.map(([key]) => {
+          const m = d.models[key];
+          if (!m) return "<td>—</td>";
+          const lp = m.line_preds[idx];
+          return `<td class="${lp.ok ? "ok" : "bad"}">${esc(lp.pred.join(", "))}</td>`;
+        }).join("");
+        return `<tr class="${ln.is_final ? "final-row" : ""}"><td>${esc(ln.line)}</td><td><strong>${esc(gt)}</strong></td>${cells}</tr>`;
+      }).join("");
+
+      const hm = document.getElementById("pyHeatmap");
+      hm.innerHTML = (d.router_tokens || []).slice(0, 320).map(t =>
+        `<span class="tok d${t.depth}" title="Profondeur ${t.depth} boucle(s)">${esc(t.tok)}</span>`
+      ).join("") + ((d.router_tokens || []).length > 320 ? `<span class="tok d1">… (+${d.router_tokens.length - 320} tok)</span>` : "");
+    }
+
+    function setPrompt(txt) {
+      document.getElementById("chatPrompt").value = txt;
+    }
+
+    async function runChat() {
+      const btn = document.getElementById("runChatBtn");
+      const errBox = document.getElementById("chatErr");
+      errBox.style.display = "none";
+      btn.disabled = true;
+      btn.textContent = "Génération (4 modèles)…";
+      try {
+        const r = await fetch("/api/chat/generate", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            prompt: document.getElementById("chatPrompt").value,
+            max_new_tokens: Number(document.getElementById("chatTokens").value),
+            temperature: Number(document.getElementById("chatTemp").value),
+            top_k: Number(document.getElementById("chatTopk").value),
+          })
+        });
+        const d = await r.json();
+        if (!r.ok || d.error) {
+          errBox.textContent = d.error || "Erreur de génération.";
+          errBox.style.display = "block";
+          return;
+        }
+        const grid = document.getElementById("chatGrid");
+        grid.innerHTML = d.outputs.map(o => `
+          <article class="chat-card">
+            <div class="chat-card-head">
+              <span class="chat-card-title">${esc(o.name)}</span>
+              <span class="chat-card-stat">${o.tok_per_sec} tok/s · ${o.ms} ms</span>
+            </div>
+            <div class="chat-body"><span class="chat-prompt-echo">${esc(d.prompt)}</span>${esc(o.completion)}</div>
+          </article>
+        `).join("");
+
+        const hmWrap = document.getElementById("chatHeatmapWrap");
+        if (d.prompt_routing && d.prompt_routing.length) {
+          hmWrap.style.display = "block";
+          document.getElementById("chatHeatmap").innerHTML = d.prompt_routing.map(t =>
+            `<span class="tok d${t.depth}" title="Profondeur ${t.depth}">${esc(t.tok)}</span>`
+          ).join("");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Générer sur les 4 modèles ▶";
+      }
+    }
+
+    // Load default example on startup
+    fetch("/api/info").then(r => r.json()).then(info => {
+      if (info.default_code) {
+        document.getElementById("pyCode").value = info.default_code;
+        runPy();
+      }
+    });
+  </script>
+</body>
+</html>

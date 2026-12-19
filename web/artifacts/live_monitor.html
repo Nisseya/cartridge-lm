@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Moniteur Live · Scaling Ladder RTX 5080 — rsilab</title>
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--forest);
+      margin-right: 7px;
+      vertical-align: middle;
+      animation: blink 2s infinite;
+    }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    .prog-track {
+      height: 8px;
+      background: var(--inset);
+      border-radius: 2px;
+      overflow: hidden;
+      margin: 10px 0 6px;
+    }
+    .prog-fill {
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.4s ease;
+    }
+    .log-box {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      line-height: 1.5;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      padding: 14px 16px;
+      max-height: 320px;
+      overflow: auto;
+      white-space: pre-wrap;
+      color: var(--ink-2);
+      border-radius: 3px;
+    }
+    .status-pill {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 2px 7px;
+      border-radius: 3px;
+      border: 1px solid var(--rule-strong);
+    }
+    .status-pill.running { color: var(--forest); border-color: var(--forest); background: var(--forest-tint); }
+    .status-pill.completed { color: var(--slate); border-color: var(--slate); background: var(--slate-tint); }
+    .status-pill.stopped { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <article class="article">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:12px">
+      <div>
+        <div class="kicker"><span class="live-dot" id="liveDot"></span>Télémétrie temps réel · Scaling Ladder</div>
+        <h1 style="margin-bottom:8px">Moniteur d'entraînement RTX 5080</h1>
+      </div>
+      <div class="ctrl-row" style="margin:0">
+        <span id="lastUpdate" style="font-family:var(--mono);font-size:0.75rem;color:var(--muted)">Connexion…</span>
+        <button class="ctrl-btn ghost" id="btnPause">Pause</button>
+        <button class="ctrl-btn" id="btnRefresh">Actualiser</button>
+      </div>
+    </div>
+
+    <div class="metric-strip" id="gpuStrip"></div>
+
+    <div id="activeBanner"></div>
+
+    <h2>Courbes d'apprentissage en direct</h2>
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Live</span>Comparaison des marches du Scaling Ladder</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <div class="seg" id="ySwitch">
+            <button class="active" data-y="val_loss">Val Loss</button>
+            <button data-y="train_loss">Train Loss</button>
+          </div>
+          <div class="seg" id="xSwitch">
+            <button class="active" data-x="flops_seen">Iso-FLOPs</button>
+            <button data-x="step">Steps</button>
+          </div>
+        </div>
+      </div>
+      <div id="liveChart"></div>
+      <figcaption id="chartCaption">Actualisation automatique toutes les 3 secondes depuis <code>runs/scaling_ladder/</code>.</figcaption>
+    </figure>
+
+    <h2>Tableau des runs (Scaling Ladder)</h2>
+    <div class="table-scroll">
+      <table class="tufte">
+        <thead>
+          <tr>
+            <th>Run</th>
+            <th>Statut</th>
+            <th class="num">Avancée</th>
+            <th class="num">Tokens</th>
+            <th class="num">Best Val Loss</th>
+            <th class="num">PPL / BPB</th>
+            <th class="num">Débit (tok/s)</th>
+            <th class="num">VRAM</th>
+            <th class="num">ETA</th>
+          </tr>
+        </thead>
+        <tbody id="runsTable"></tbody>
+      </table>
+    </div>
+
+    <h2>Journal terminal en direct</h2>
+    <div class="log-box" id="logBox">En attente des logs…</div>
+
+    <footer class="page-foot">
+      <span>Session tmux : <code id="tmuxList">—</code></span>
+      <span><a href="index.html">← Retour aux 7 Fiches Interactives</a></span>
+    </footer>
+  </article>
+
+  <script src="shared.js"></script>
+  <script>
+    EdUI.initPage("live");
+    let paused = false;
+    let xKey = "flops_seen";
+    let yKey = "val_loss";
+    let lastState = null;
+
+    function fmtDur(sec) {
+      if (!sec || sec <= 0) return "—";
+      const s = Math.round(sec);
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+      if (m > 0) return `${m}m ${String(r).padStart(2, "0")}s`;
+      return `${r}s`;
+    }
+
+    function render(state) {
+      lastState = state;
+      document.getElementById("lastUpdate").textContent = `MàJ ${state.timestamp}`;
+      document.getElementById("tmuxList").textContent = state.tmux_sessions.length ? state.tmux_sessions.join(", ") : "aucune";
+
+      const g = state.gpu || {};
+      if (g.ok) {
+        document.getElementById("gpuStrip").innerHTML = [
+          { k: "GPU Utilisation", v: g.util_pct.toFixed(0) + " %", cls: g.util_pct > 70 ? "forest" : "", sub: g.name },
+          { k: "VRAM Utilisée", v: (g.vram_used_mb / 1024).toFixed(2) + " Go", cls: "", sub: `sur ${(g.vram_total_mb / 1024).toFixed(1)} Go (${((g.vram_used_mb / g.vram_total_mb) * 100).toFixed(0)} %)` },
+          { k: "Température", v: g.temp_c.toFixed(0) + " °C", cls: g.temp_c > 80 ? "accent" : "", sub: "Refroidissement RTX 5080" },
+          { k: "Puissance", v: g.power_w.toFixed(0) + " W", cls: "", sub: `Limite ${g.power_limit_w.toFixed(0)} W` },
+        ]
+          .map((m) => `<div class="metric-cell"><div class="metric-k">${m.k}</div><div class="metric-v ${m.cls}">${m.v}</div><div class="metric-sub">${m.sub}</div></div>`)
+          .join("");
+      } else {
+        document.getElementById("gpuStrip").innerHTML = `<div class="metric-cell"><div class="metric-k">GPU</div><div class="metric-v">—</div><div class="metric-sub">nvidia-smi indisponible</div></div>`;
+      }
+
+      const active = state.runs.find((r) => r.status === "running" || r.status === "starting");
+      if (active) {
+        document.getElementById("activeBanner").innerHTML = `
+          <div class="ed-note" style="max-width:980px;border-left-color:var(--forest)">
+            <span class="note-tag" style="color:var(--forest)">Run actif sur RTX 5080</span>
+            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:baseline">
+              <div><strong>${active.run_name}</strong> <code>${active.arch}</code></div>
+              <div style="font-family:var(--mono);font-size:0.84rem">
+                Step <strong>${EdUI.fmtInt(active.step)} / ${EdUI.fmtInt(active.max_steps)}</strong> (${active.progress_pct.toFixed(1)} %)
+                &nbsp;·&nbsp; <strong>${EdUI.fmtInt(active.tok_per_sec)} tok/s</strong>
+                &nbsp;·&nbsp; ETA <strong>${fmtDur(active.eta_s)}</strong>
+              </div>
+            </div>
+            <div class="prog-track"><div class="prog-fill" style="width:${active.progress_pct.toFixed(1)}%;background:var(--forest)"></div></div>
+            <div style="font-family:var(--mono);font-size:0.78rem;color:var(--muted)">
+              Train loss : ${EdUI.fmtNum(active.last_train_loss, 4)} &nbsp;·&nbsp;
+              Best Val loss : ${EdUI.fmtNum(active.best_val_loss, 4)} (PPL ${EdUI.fmtNum(active.best_val_ppl, 1)}) &nbsp;·&nbsp;
+              Grad norm : ${EdUI.fmtNum(active.last_grad_norm, 2)} &nbsp;·&nbsp;
+              LR : ${active.last_lr ? active.last_lr.toExponential(2) : "—"}
+            </div>
+          </div>
+        `;
+      } else {
+        document.getElementById("activeBanner").innerHTML = "";
+      }
+
+      // Live Chart
+      const series = state.runs.map((r, idx) => {
+        const pts = (yKey === "val_loss" ? r.eval_curve : r.train_curve)
+          .filter((p) => p[xKey] !== undefined && p[yKey] !== undefined)
+          .map((p) => ({ x: p[xKey], y: p[yKey] }));
+        return {
+          label: `${r.run_name} (${r.status === "running" ? "LIVE" : r.status})`,
+          color: EdUI.SERIES_COLORS[idx % EdUI.SERIES_COLORS.length],
+          dashed: r.arch === "baseline_gpt",
+          points: pts,
+        };
+      });
+      EdUI.renderLineChart("#liveChart", series, {
+        xLabel: xKey === "flops_seen" ? "FLOPs cumulés" : "Steps",
+        yLabel: yKey === "val_loss" ? "Validation Loss (↓)" : "Train Loss (↓)",
+      });
+
+      // Leaderboard table
+      const bestLoss = Math.min(...state.runs.map((r) => r.best_val_loss ?? Infinity));
+      document.getElementById("runsTable").innerHTML = state.runs.length
+        ? state.runs
+            .map((r) => {
+              const isBest = r.best_val_loss !== null && r.best_val_loss === bestLoss && state.runs.length > 1;
+              return `<tr class="${isBest ? "best" : ""}">
+                <td><code>${r.run_name}</code><div style="font-size:0.74rem;color:var(--muted)">${r.arch}</div></td>
+                <td><span class="status-pill ${r.status}">${r.status}</span></td>
+                <td class="num">${EdUI.fmtInt(r.step)}/${EdUI.fmtInt(r.max_steps)} (${r.progress_pct.toFixed(0)}%)</td>
+                <td class="num">${EdUI.fmtSI(r.tokens_seen)}</td>
+                <td class="num">${EdUI.fmtNum(r.best_val_loss, 4)}</td>
+                <td class="num">${EdUI.fmtNum(r.best_val_ppl, 1)} / ${EdUI.fmtNum(r.best_val_bpb, 3)}</td>
+                <td class="num">${EdUI.fmtInt(r.tok_per_sec)}</td>
+                <td class="num">${EdUI.fmtInt(r.peak_vram_mb)} Mo</td>
+                <td class="num">${r.status === "running" ? fmtDur(r.eta_s) : fmtDur(r.elapsed_s)}</td>
+              </tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="9" style="text-align:center;color:var(--muted)">Aucun run détecté dans ${state.watch_dir} pour le moment.</td></tr>`;
+
+      const logEl = document.getElementById("logBox");
+      const atBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 40;
+      logEl.textContent = state.log_tail || "En attente des premiers logs…";
+      if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    async function poll() {
+      if (paused) return;
+      try {
+        const res = await fetch("/api/live", { cache: "no-store" });
+        if (res.ok) render(await res.json());
+      } catch (e) {
+        document.getElementById("lastUpdate").textContent = "Serveur hors-ligne";
+      }
+    }
+
+    document.querySelectorAll("#ySwitch button").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#ySwitch button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        yKey = b.dataset.y;
+        if (lastState) render(lastState);
+      });
+    });
+    document.querySelectorAll("#xSwitch button").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#xSwitch button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        xKey = b.dataset.x;
+        if (lastState) render(lastState);
+      });
+    });
+    document.getElementById("btnPause").addEventListener("click", (e) => {
+      paused = !paused;
+      e.target.textContent = paused ? "Reprendre" : "Pause";
+      document.getElementById("liveDot").style.opacity = paused ? "0.2" : "1";
+    });
+    document.getElementById("btnRefresh").addEventListener("click", () => {
+      const was = paused; paused = false; poll().finally(() => { paused = was; });
+    });
+
+    poll();
+    setInterval(poll, 3000);
+  </script>
+</body>
+</html>

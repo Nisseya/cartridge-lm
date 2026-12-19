@@ -1,0 +1,50 @@
+# Track 1: Looped / Recurrent-Depth Transformer sur Multi-Hop Modular Reasoning
+# Hypothèse : 2 couches partagées bouclées 4x (profondeur effective = 8, ~0.95M params)
+# battent nettement un Transformer 2L classique (iso-paramètres) et rivalisent avec un 8L (~3.6M params).
+notes: "Track 1 — LoopedGPT 2L x 4 loops (profondeur effective 8) sur raisonnement multi-sauts (6 hops)."
+tags: ["synthetic", "reasoning", "track1", "looped"]
+
+model:
+  arch: looped_gpt
+  vocab_size: 256
+  n_layer: 2
+  n_head: 4
+  d_model: 192
+  max_seq_len: 128
+  dropout: 0.0
+  tie_embeddings: true
+  extra:
+    num_loops: 4
+    inject_input: true
+    deep_supervision: true
+    deep_sup_weight: 0.25
+
+data:
+  source: synthetic_reasoning
+  seq_len: 128
+  num_workers: 2
+  synthetic_kwargs:
+    num_hops: 6
+    modulus: 16
+    shuffle_clauses: true
+    train_samples: 80000
+    val_samples: 2000
+
+train:
+  run_name: reasoning_looped_2Lx4
+  output_dir: runs
+  seed: 1337
+  max_steps: 2000
+  batch_size: 128
+  grad_accum_steps: 1
+  lr: 1.5e-3
+  min_lr_ratio: 0.1
+  weight_decay: 0.05
+  warmup_steps: 100
+  precision: bf16
+  compile_model: true
+  eval_interval: 200
+  eval_batches: 16
+  log_interval: 200
+  save_interval: 2000
+  use_tensorboard: true

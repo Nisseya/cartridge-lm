@@ -1,0 +1,42 @@
+# Multi-Query Associative Recall (MQAR) — Baseline Transformer
+# Idéal pour comparer les architectures mémoire / post-Transformer (Piste 4: TTT / Fast Weights).
+notes: "Baseline Transformer 2L sur MQAR (8 paires KV, T=64 -> converge à 100% en ~5s sur RTX 5080)."
+tags: ["synthetic", "mqar", "baseline", "track4"]
+
+model:
+  arch: baseline_gpt
+  vocab_size: 64
+  n_layer: 2
+  n_head: 4
+  d_model: 128
+  max_seq_len: 64
+  dropout: 0.0
+  tie_embeddings: true
+
+data:
+  source: synthetic_mqar
+  seq_len: 64
+  num_workers: 2
+  synthetic_kwargs:
+    num_kv_pairs: 8
+    train_samples: 60000
+    val_samples: 2000
+
+train:
+  run_name: mqar_baseline_2L
+  output_dir: runs
+  seed: 1337
+  max_steps: 600
+  batch_size: 128
+  grad_accum_steps: 1
+  lr: 2.0e-3
+  min_lr_ratio: 0.1
+  weight_decay: 0.05
+  warmup_steps: 40
+  precision: bf16
+  compile_model: false
+  eval_interval: 150
+  eval_batches: 16
+  log_interval: 150
+  save_interval: 600
+  use_tensorboard: true

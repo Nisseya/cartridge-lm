@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Anatomie des paramètres par couche · Campagne 3 (Palier S) — rsilab</title>
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    .layer-row {
+      display: grid;
+      grid-template-columns: 220px 1fr 74px;
+      gap: 12px;
+      align-items: center;
+      margin: 7px 0;
+      font-size: 0.82rem;
+    }
+    .layer-lbl { font-family: var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .layer-lbl small { display: block; color: var(--muted); font-size: 0.7rem; }
+    .stack-bar {
+      height: 22px;
+      background: var(--inset);
+      border: 1px solid var(--rule);
+      border-radius: 2px;
+      display: flex;
+      overflow: hidden;
+    }
+    .seg-bar { height: 100%; transition: width 0.3s ease; }
+    .layer-tot { font-family: var(--mono); text-align: right; color: var(--ink-2); font-size: 0.78rem; }
+    .model-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 22px; max-width: 980px; margin: 22px 0; }
+    .model-panel {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: 20px 22px;
+    }
+    .model-panel h3 { font-family: var(--serif); font-size: 1.15rem; margin: 0 0 4px; }
+    .model-meta { font-family: var(--mono); font-size: 0.74rem; color: var(--muted); margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+  </style>
+</head>
+<body>
+  <article class="article">
+    <div class="kicker">Campagne 3 · Palier S (d = 512, T = 512, 700M tokens)</div>
+    <h1>Anatomie &amp; répartition des paramètres par couche</h1>
+    <p class="lead">
+      Où vivent exactement les paramètres de nos 4 modèles du Palier S ? Ce schéma compare la répartition
+      couche par couche entre <strong>Embeddings</strong>, <strong>Mixers (Attention GQA vs Triton DeltaNet)</strong>,
+      <strong>SwiGLU FFN</strong> et <strong>Mémoire froide (65 536 slots Engram / PKM)</strong>.
+    </p>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 1</span>Vue globale : Paramètres totaux vs Paramètres réellement actifs par token</div>
+        <div class="seg" id="scaleMode">
+          <button class="active" data-mode="total">Total stocké</button>
+          <button data-mode="active">Actif par token</button>
+        </div>
+      </div>
+      <div id="globalBars"></div>
+      <div class="legend-bar" id="globalLegend"></div>
+      <figcaption>
+        Cliquez sur <strong>Actif par token</strong> : les <strong>16.78 M de paramètres froids</strong> (Engram ou PKM)
+        disparaissent presque entièrement du coût par token (seulement 0.024 % lus par PKM et 0.006 % par Engram !),
+        et <code>qwen4_looped_pkm</code> n'embarque que <strong>16.25 M de backbone</strong> grâce au cœur récurrent 3×.
+      </figcaption>
+    </figure>
+
+    <h2>Répartition couche par couche des 4 modèles</h2>
+    <p>
+      Toutes les barres de couches ci-dessous sont sur la même échelle (les Embeddings partagés de 25.76 M sont affichés
+      en tête, et la barre de Layer 1 montre clairement l'injection des 16.78 M de mémoire froide).
+    </p>
+
+    <div class="model-grid" id="layerPanels"></div>
+
+    <h2>Schéma de flux : pourquoi <code>looped_pkm</code> économise 10 M de paramètres</h2>
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 2</span>Comparaison structurelle des 4 pipelines (Profondeur physique vs effective)</div>
+      </div>
+      <svg id="flowSvg" class="chart-svg" viewBox="0 0 920 330"></svg>
+      <figcaption>
+        <strong>S1</strong> empile 8 blocs Attention identiques (2.95 M/couche).
+        <strong>S2 &amp; S3</strong> passent 6 couches sur 8 en Triton DeltaNet <i>O</i>(1) et greffent 16.78 M de mémoire froide en L1.
+        <strong>S4</strong> remplace les 6 couches centrales par un <strong>cœur partagé de 3 blocs bouclé 3×</strong> avec routage MoD (100 % → 50 % → 25 % des tokens), atteignant <strong>11 couches effectives</strong> sur les tokens difficiles pour seulement <strong>5 couches physiques</strong> !
+      </figcaption>
+    </figure>
+
+    <footer class="page-foot">
+      <a href="live_monitor.html">← Retour au Moniteur Live</a>
+      <a href="index.html">Synthèse des 7 Pistes →</a>
+    </footer>
+  </article>
+
+  <script src="../data/ladder_anatomy.js"></script>
+  <script src="shared.js"></script>
+  <script>
+    EdUI.initPage("anatomy");
+    const MODELS = window.LADDER_ANATOMY;
+    const COL = {
+      emb: "#8a857b",     // stone: tied embeddings
+      attn: "#2f5478",    // slate: GQA attention / DeltaNet mixer
+      ffn: "#b8432b",     // vermilion: SwiGLU FFN
+      cold: "#256445",    // forest: cold memory table (Engram / PKM)
+      aux: "#9a6318",     // ochre: routers / projections / AdaLN
+    };
+
+    const LEGEND = [
+      ["Embeddings (liés)", COL.emb],
+      ["Mixer (Attention / DeltaNet)", COL.attn],
+      ["SwiGLU FFN", COL.ffn],
+      ["Mémoire froide 65k (Engram / PKM)", COL.cold],
+      ["Routeurs / Proj / AdaLN", COL.aux],
+    ];
+    document.getElementById("globalLegend").innerHTML = LEGEND.map(
+      ([lbl, c]) => `<span class="legend-entry"><span class="legend-line" style="background:${c};height:8px;width:12px"></span>${lbl}</span>`
+    ).join("");
+
+    function drawGlobal(mode) {
+      const maxTot = Math.max(...MODELS.map((m) => (mode === "total" ? m.total : m.active_non_emb + m.embeddings * 0.01)));
+      document.getElementById("globalBars").innerHTML = MODELS.map((m) => {
+        const emb = mode === "total" ? m.embeddings : 0; // lookup O(1)
+        const cold = mode === "total" ? m.cold_mem_total : m.cold_mem_total * 0.00024;
+        const tot = emb + m.mixer_total + m.ffn_total + cold + m.aux_total;
+        const segs = [
+          [emb, COL.emb, "Embeddings"],
+          [m.mixer_total, COL.attn, "Mixers"],
+          [m.ffn_total, COL.ffn, "SwiGLU FFN"],
+          [cold, COL.cold, "Mémoire froide"],
+          [m.aux_total, COL.aux, "Routeurs/Proj"],
+        ];
+        const bars = segs
+          .filter(([v]) => v > 0)
+          .map(([v, c, name]) => {
+            const w = (v / maxTot) * 100;
+            return `<div class="seg-bar" style="width:${w.toFixed(2)}%;background:${c}" title="${name}: ${(v / 1e6).toFixed(2)} M"></div>`;
+          })
+          .join("");
+        const rightTxt =
+          mode === "total"
+            ? `${(m.total / 1e6).toFixed(2)} M`
+            : `${(m.active_non_emb / 1e6).toFixed(2)} M actifs`;
+        return `<div class="layer-row" style="grid-template-columns:220px 1fr 110px">
+          <div class="layer-lbl">${m.run_name}<small>${m.arch}</small></div>
+          <div class="stack-bar" style="height:26px">${bars}</div>
+          <div class="layer-tot">${rightTxt}</div>
+        </div>`;
+      }).join("");
+    }
+    drawGlobal("total");
+    document.querySelectorAll("#scaleMode button").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#scaleMode button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        drawGlobal(b.dataset.mode);
+      });
+    });
+
+    // Per-layer panels
+    const maxLayer = 26.0e6; // common visual scale across embeddings & layers
+    document.getElementById("layerPanels").innerHTML = MODELS.map((m) => {
+      const embW = (m.embeddings / maxLayer) * 100;
+      const embRow = `<div class="layer-row">
+        <div class="layer-lbl">Tok Embeddings<small>50 304 × 512 (liés lm_head)</small></div>
+        <div class="stack-bar"><div class="seg-bar" style="width:${embW.toFixed(1)}%;background:${COL.emb}"></div></div>
+        <div class="layer-tot">${(m.embeddings / 1e6).toFixed(2)} M</div>
+      </div>`;
+      const lRows = m.layers
+        .map((l) => {
+          const sum = l.mixer + l.ffn + l.cold_mem + l.aux;
+          const wM = (l.mixer / maxLayer) * 100;
+          const wF = (l.ffn / maxLayer) * 100;
+          const wC = (l.cold_mem / maxLayer) * 100;
+          const wA = (l.aux / maxLayer) * 100;
+          return `<div class="layer-row">
+            <div class="layer-lbl" title="${l.name}">${l.name}<small>${l.kind}</small></div>
+            <div class="stack-bar">
+              ${wM > 0 ? `<div class="seg-bar" style="width:${wM.toFixed(2)}%;background:${COL.attn}" title="Mixer: ${(l.mixer/1e6).toFixed(2)}M"></div>` : ""}
+              ${wF > 0 ? `<div class="seg-bar" style="width:${wF.toFixed(2)}%;background:${COL.ffn}" title="FFN: ${(l.ffn/1e6).toFixed(2)}M"></div>` : ""}
+              ${wC > 0 ? `<div class="seg-bar" style="width:${wC.toFixed(2)}%;background:${COL.cold}" title="Mémoire froide: ${(l.cold_mem/1e6).toFixed(2)}M"></div>` : ""}
+              ${wA > 0 ? `<div class="seg-bar" style="width:${wA.toFixed(2)}%;background:${COL.aux}" title="Routeurs/Proj: ${(l.aux/1e6).toFixed(2)}M"></div>` : ""}
+            </div>
+            <div class="layer-tot">${(sum / 1e6).toFixed(2)} M</div>
+          </div>`;
+        })
+        .join("");
+
+      return `<div class="model-panel">
+        <h3>${m.run_name}</h3>
+        <div class="model-meta">Total ${(m.total / 1e6).toFixed(2)} M · Actifs hors emb. ${(m.active_non_emb / 1e6).toFixed(2)} M · Froide ${(m.cold_mem_total / 1e6).toFixed(2)} M · ${(m.flops_per_tok / 1e6).toFixed(1)} MF/tok</div>
+        ${embRow}${lRows}
+      </div>`;
+    }).join("");
+
+    // Structural Pipeline SVG
+    const svg = document.getElementById("flowSvg");
+    const rows = [
+      { y: 26, title: "S1 · Baseline 8L", sub: "49.4M · 8L phys.", blocks: Array.from({ length: 8 }, (_, i) => ({ t: `A${i}`, c: COL.attn })) },
+      { y: 102, title: "S2 · Qwen4 Engram", sub: "68.0M · 3:1 + Engram", blocks: [
+        { t: "DN0", c: "#476f95" }, { t: "DN1+E", c: COL.cold }, { t: "DN2", c: "#476f95" }, { t: "A3", c: COL.attn },
+        { t: "DN4", c: "#476f95" }, { t: "DN5", c: "#476f95" }, { t: "DN6", c: "#476f95" }, { t: "A7", c: COL.attn },
+      ]},
+      { y: 178, title: "S3 · Qwen4 PKM", sub: "68.4M · 3:1 + PKM", blocks: [
+        { t: "DN0", c: "#476f95" }, { t: "DN1+P", c: COL.cold }, { t: "DN2", c: "#476f95" }, { t: "A3", c: COL.attn },
+        { t: "DN4", c: "#476f95" }, { t: "DN5", c: "#476f95" }, { t: "DN6", c: "#476f95" }, { t: "A7", c: COL.attn },
+      ]},
+      { y: 254, title: "S4 · Looped PKM", sub: "58.8M · 5L → 11L eff.", blocks: [
+        { t: "Pre", c: "#476f95" }, { t: "C0", c: COL.ffn }, { t: "C1", c: COL.ffn }, { t: "C2", c: COL.ffn },
+        { t: "PKM", c: COL.cold }, { t: "Coda", c: COL.attn },
+      ], loop: true },
+    ];
+    let sOut = "";
+    for (const r of rows) {
+      sOut += `<text x="6" y="${r.y + 18}" fill="var(--ink)" font-family="var(--sans)" font-size="12.5" font-weight="700">${r.title}</text>`;
+      sOut += `<text x="6" y="${r.y + 34}" fill="var(--muted)" font-family="var(--mono)" font-size="10">${r.sub}</text>`;
+      // Emb box
+      sOut += `<rect x="175" y="${r.y}" width="64" height="40" rx="3" fill="${COL.emb}" fill-opacity="0.2" stroke="${COL.emb}"/>`;
+      sOut += `<text x="207" y="${r.y + 24}" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="10">Emb 25.8M</text>`;
+
+      let x = 254;
+      r.blocks.forEach((b, i) => {
+        const w = 66;
+        sOut += `<rect x="${x}" y="${r.y}" width="${w}" height="40" rx="3" fill="${b.c}" fill-opacity="0.16" stroke="${b.c}" stroke-width="1.4"/>`;
+        sOut += `<text x="${x + w / 2}" y="${r.y + 24}" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="10.5" font-weight="700">${b.t}</text>`;
+        if (i < r.blocks.length - 1) {
+          sOut += `<line x1="${x + w}" y1="${r.y + 20}" x2="${x + w + 12}" y2="${r.y + 20}" stroke="var(--muted)" stroke-width="1.2"/>`;
+        }
+        x += w + 12;
+      });
+      if (r.loop) {
+        // Draw MoD recurrent loop arc over C0..PKM
+        sOut += `<path d="M 605 ${r.y + 42} L 605 ${r.y + 60} L 365 ${r.y + 60} L 365 ${r.y + 42}" fill="none" stroke="${COL.ffn}" stroke-width="1.8" stroke-dasharray="5,3"/>`;
+        sOut += `<text x="485" y="${r.y + 56}" text-anchor="middle" fill="${COL.ffn}" font-family="var(--mono)" font-size="10" font-weight="700">↺ Boucle MoD ×3 (100% → 50% → 25% tokens)</text>`;
+      }
+    }
+    svg.innerHTML = sOut;
+  </script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+# Scaling Ladder — Palier S (~50M total / ~24M non-emb, 700M tokens Chinchilla, ~1h30 sur RTX 5080)
+# Marche 1 : Baseline Transformer dense (mètre-étalon)
+notes: "Ladder Palier S — Marche 1: baseline_gpt 8L dense (d=512, GQA 8/4, QK-Norm, 700M tokens FineWeb-Edu)."
+tags: ["ladder", "palier-S", "baseline"]
+
+model:
+  arch: baseline_gpt
+  vocab_size: 50304
+  n_layer: 8
+  n_head: 8
+  n_kv_head: 4
+  d_model: 512
+  max_seq_len: 512
+  dropout: 0.0
+  tie_embeddings: true
+  qk_norm: true
+  extra:
+    use_chunked_ce: true
+
+data:
+  source: memmap
+  data_dir: data/fineweb-edu-1.5b
+  seq_len: 512
+  tokenizer: gpt2
+  num_workers: 4
+
+train:
+  run_name: ladder_S_1_baseline_8L
+  output_dir: runs/scaling_ladder
+  seed: 1337
+  # 32 * 4 * 512 = 65,536 tok/step -> 10,680 steps = 700M tokens
+  max_steps: 10680
+  batch_size: 32
+  grad_accum_steps: 4
+  lr: 6.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  warmup_steps: 300
+  precision: bf16
+  compile_model: true
+  eval_interval: 250
+  eval_batches: 32
+  log_interval: 50
+  save_interval: 1000
+  use_tensorboard: true

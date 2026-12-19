@@ -1,0 +1,53 @@
+# Scaling Ladder — Palier M (~100M total, 1.5B tokens FineWeb-Edu, ~4-5h sur RTX 5080)
+# Architecture Cible : Micro-Qwen4 + PKM Sémantique (65k slots) + Boucle Adaptative MoD
+notes: "Ladder Palier M — micro_qwen4_looped_pkm (d=640, core=4x3 MoD [1.0, 0.5, 0.25], 1.5B tokens)."
+tags: ["ladder", "palier-M", "micro-qwen4", "looped", "pkm", "mod"]
+
+model:
+  arch: micro_qwen4_looped_pkm
+  vocab_size: 50304
+  n_layer: 12
+  n_head: 10
+  n_kv_head: 5
+  d_model: 640
+  max_seq_len: 1024
+  dropout: 0.0
+  tie_embeddings: true
+  qk_norm: true
+  extra:
+    core_layers: 4
+    num_loops: 3
+    capacity_schedule: [1.0, 0.5, 0.25]
+    pkm_n_keys: 256      # 65,536 slots froids
+    pkm_k_dim: 128
+    d_mem: 320
+    pkm_heads: 4
+    pkm_top_k: 16
+    use_chunked_ce: true
+
+data:
+  source: memmap
+  data_dir: data/fineweb-edu-1.5b
+  seq_len: 1024
+  tokenizer: gpt2
+  num_workers: 4
+
+train:
+  run_name: ladder_M_qwen4_looped_pkm
+  output_dir: runs/scaling_ladder
+  seed: 1337
+  # 16 * 8 * 1024 = 131,072 tok/step -> 11,450 steps = 1.50B tokens
+  max_steps: 11450
+  batch_size: 16
+  grad_accum_steps: 8
+  lr: 5.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  warmup_steps: 350
+  precision: bf16
+  compile_model: false
+  eval_interval: 500
+  eval_batches: 32
+  log_interval: 100
+  save_interval: 1000
+  use_tensorboard: true

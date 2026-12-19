@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>03 · Dynamic Entropy Patching — rsilab</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <article class="article">
+    <div class="kicker">Piste 03 · Sortir du Tokenizer BPE</div>
+    <h1>Dynamic Entropy Patching (Octets Bruts)</h1>
+    <p class="lead">
+      Les tokenizers BPE cassent les chiffres, l'orthographe et l'indentation du code tout en figeant le découpage du texte.
+      L'approche <strong>Byte Latent Transformer</strong> lit directement les octets UTF-8 bruts, mesure la surprise
+      (<strong>entropie locale <i>H</i><sub>t</sub></strong>), regroupe les passages prévisibles en un seul patch et
+      réserve les FLOPs du gros réseau aux moments réellement imprévisibles.
+    </p>
+
+    <div class="metric-strip" id="strip"></div>
+
+    <h2>Le mécanisme : compresser la séquence <i>L</i> → <i>P</i> à la volée</h2>
+    <p>
+      Un micro-encodeur local prédit l'entropie du prochain octet. Dès que <i>H</i><sub>t</sub> dépasse le seuil τ
+      (un chiffre, un début de mot rare, une ponctuation), une frontière de patch est ouverte. Le gros backbone 6L ne
+      tourne que sur les <i>P</i> patchs résultants — divisant le coût d'attention quadratique par (<i>L</i>/<i>P</i>)².
+    </p>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 1</span>Découpage dynamique en temps réel (modifiez le texte ou le seuil τ)</div>
+        <div class="seg" id="presetSeg">
+          <button class="active" data-p="prose">Prose</button>
+          <button data-p="code">Code Python</button>
+          <button data-p="math">Chiffres</button>
+        </div>
+      </div>
+      <div class="ctrl-row">
+        <label>Seuil d'entropie τ = <strong id="vTau">1.6</strong> nats
+          <input id="slTau" type="range" min="0.7" max="2.8" step="0.1" value="1.6" />
+        </label>
+        <label>Max octets / patch = <strong id="vMax">6</strong>
+          <input id="slMax" type="range" min="2" max="10" step="1" value="6" />
+        </label>
+      </div>
+      <textarea id="txtIn" rows="2" style="width:100%;font-family:var(--mono);font-size:0.86rem;padding:10px 12px;border:1px solid var(--rule-strong);border-radius:3px;background:var(--paper);color:var(--ink);margin-bottom:14px">The quick brown fox jumps over 142857 lazy dogs in the morning.</textarea>
+      <div id="patchStrip" style="display:flex;flex-wrap:wrap;gap:5px;padding:12px;background:var(--paper);border:1px solid var(--rule);margin-bottom:12px"></div>
+      <div id="patchStats" style="font-family:var(--mono);font-size:0.8rem;color:var(--ink-2)"></div>
+      <figcaption>
+        Les patchs bordés en terracotta correspondent aux pics d'entropie (1 octet isolé = budget compute maximal),
+        tandis que les suites prévisibles (espaces, suffixes fréquents) sont regroupées en un seul vecteur latent.
+      </figcaption>
+    </figure>
+
+    <h2>Résultats mesurés sur FineWeb-Edu Octets</h2>
+    <p>
+      Entraînés sur le même flux UTF-8 issu de FineWeb-Edu (vocab = 256, <i>T</i> = 512 octets),
+      <code>entropy_patch_gpt</code> consomme <strong>2.2× moins de FLOPs</strong> que le Transformer octet brut tout en
+      tournant <strong>plus vite en temps réel</strong> sur la RTX 5080.
+    </p>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 2</span>Bits-Per-Byte (BPB) à Iso-FLOPs — Octets bruts vs Entropy Patching</div>
+      </div>
+      <div id="byteChart"></div>
+      <figcaption>
+        À budget de calcul égal (ex. 700 TFLOPs), le patching dynamique égale le Transformer octet complet tout en
+        traitant les séquences plus vite en temps mur (attention réduite sur les patchs compressés).
+      </figcaption>
+    </figure>
+
+    <h2>Ce qui marche vs. ce qui coince</h2>
+    <div class="split-2">
+      <div class="split-col">
+        <div class="col-label pro">Les gains vérifiés</div>
+        <ul class="ed-list">
+          <li><strong>Vrai gain temps réel et FLOPs</strong> : 2.2× moins de FLOPs et débit en octets/s supérieur au Transformer octet brut.</li>
+          <li><strong>Zéro dette BPE</strong> : accès direct aux caractères, chiffres, symboles et indentations.</li>
+          <li><strong>Allocation intelligente du compute</strong> : le réseau dépense spontanément plus de patchs là où l'information est dense.</li>
+        </ul>
+      </div>
+      <div class="split-col">
+        <div class="col-label con">Les limites observées</div>
+        <ul class="ed-list">
+          <li><strong>BPE garde l'avance sur petit budget</strong> : sur FineWeb-Edu court, BPE (4.58 octets/token) atteint ~1.63 BPB contre ~2.0–2.1 BPB en octet pur ; l'avantage octet émerge surtout sur code/maths ou à plus grande échelle.</li>
+          <li><strong>Batching irrégulier</strong> : chaque phrase génère un nombre de patchs différent (padding jusqu'à <i>P</i><sub>max</sub>).</li>
+          <li><strong>Incompatible avec les poids BPE existants</strong> : impose un pré-entraînement complet de zéro.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="ed-note">
+      <span class="note-tag">Verdict pour un run 12h / H100</span>
+      À tester en priorité sur un corpus <strong>Code (<code>smollm-python</code>)</strong> ou arithmétique où les défauts de BPE sont criants. Pour du web généraliste à budget serré, BPE reste plus rapide à converger.
+    </div>
+
+    <footer class="page-foot">
+      <a href="track2_pkm.html">← 02 · PKM</a>
+      <a href="track4_ttt.html">04 · Fast Weights &amp; TTT →</a>
+    </footer>
+  </article>
+
+  <script src="../data/benchmarks.js"></script>
+  <script src="shared.js"></script>
+  <script>
+    EdUI.initPage("t3");
+    const br = window.RSILAB_DATA.byte_runs;
+    const bBase = br.byte_baseline_6L, bPatch = br.byte_t3_entropy_patch_6L;
+    const lastEv = bPatch.eval_curve[bPatch.eval_curve.length - 1] || {};
+    const comp = lastEv.val_compression_ratio || 2.5;
+    const fRatio = bBase.flops_seen / Math.max(1, bPatch.flops_seen);
+    const INKS = EdUI.INKS;
+
+    document.getElementById("strip").innerHTML = [
+      { k: "Compression moyenne", v: EdUI.fmtNum(comp, 2) + "×", cls: "accent", sub: "Octets regroupés par patch" },
+      { k: "Économie FLOPs", v: EdUI.fmtNum(fRatio, 2) + "×", cls: "forest", sub: `${EdUI.fmtSI(bPatch.flops_seen)} vs ${EdUI.fmtSI(bBase.flops_seen)}` },
+      { k: "BPB Entropy Patch", v: EdUI.fmtNum(bPatch.best_bpb, 3), cls: "", sub: `vs Byte Baseline (${EdUI.fmtNum(bBase.best_bpb, 3)})` },
+      { k: "Débit mesuré", v: EdUI.fmtInt(bPatch.avg_tok_per_sec), cls: "", sub: `octets/s vs ${EdUI.fmtInt(bBase.avg_tok_per_sec)} (baseline)` },
+    ]
+      .map((m) => `<div class="metric-cell"><div class="metric-k">${m.k}</div><div class="metric-v ${m.cls}">${m.v}</div><div class="metric-sub">${m.sub}</div></div>`)
+      .join("");
+
+    const PRESETS = {
+      prose: "The quick brown fox jumps over 142857 lazy dogs in the morning.",
+      code: "def fibonacci(n):\n    if n <= 1:\n        return n\n    return fibonacci(n-1) + fibonacci(n-2)",
+      math: "Compute: 38471 * 902 = 34700842 ; therefore x = 42.195 and y = 7.",
+    };
+    function estH(s, i) {
+      const c = s[i], p = i > 0 ? s[i - 1] : " ";
+      if (c === " " && p === " ") return 0.35;
+      if (/[0-9]/.test(c)) return 2.65;
+      if (/[^a-zA-Z0-9 ]/.test(c)) return 2.25;
+      if (p === " " || p === "\n" || p === "(") return 2.1;
+      if ("etaoinshrdlu".includes(c.toLowerCase())) return 0.95;
+      return 1.55;
+    }
+    function renderPatcher() {
+      const txt = document.getElementById("txtIn").value;
+      const tau = Number(document.getElementById("slTau").value);
+      const maxP = Number(document.getElementById("slMax").value);
+      document.getElementById("vTau").textContent = tau.toFixed(1);
+      document.getElementById("vMax").textContent = maxP;
+
+      const patches = [];
+      let cur = "", hs = [];
+      for (let i = 0; i < txt.length; i++) {
+        const h = estH(txt, i);
+        if (cur.length > 0 && (h > tau || cur.length >= maxP)) {
+          patches.push({ s: cur, h: hs.reduce((a, b) => a + b, 0) / hs.length });
+          cur = ""; hs = [];
+        }
+        cur += txt[i]; hs.push(h);
+      }
+      if (cur.length) patches.push({ s: cur, h: hs.reduce((a, b) => a + b, 0) / hs.length });
+
+      document.getElementById("patchStrip").innerHTML = patches
+        .map((p, idx) => {
+          const high = p.s.length === 1 && p.h > tau;
+          const disp = p.s.replace(/ /g, "·").replace(/\n/g, "↵");
+          const bd = high ? "var(--accent)" : "var(--rule-strong)";
+          const bg = high ? "var(--accent-tint)" : idx % 2 === 0 ? "var(--surface)" : "var(--inset)";
+          return `<span style="font-family:var(--mono);font-size:0.82rem;padding:3px 7px;border:1px solid ${bd};border-radius:3px;background:${bg}" title="Patch ${idx + 1} · ${p.s.length} octets · H ≈ ${p.h.toFixed(2)}">${disp}</span>`;
+        })
+        .join("");
+      const L = Math.max(1, txt.length), P = Math.max(1, patches.length);
+      const save = (1 - (P * P) / (L * L)) * 100;
+      document.getElementById("patchStats").innerHTML =
+        `Séquence : <strong>${L} octets → ${P} patchs</strong> &nbsp;·&nbsp; Compression : <strong>${(L / P).toFixed(2)}×</strong> &nbsp;·&nbsp; Réduction attention <i>O</i>(<i>P</i>²) : <strong style="color:var(--forest)">−${save.toFixed(0)} %</strong>`;
+    }
+    ["slTau", "slMax", "txtIn"].forEach((id) => document.getElementById(id).addEventListener("input", renderPatcher));
+    document.querySelectorAll("#presetSeg button").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#presetSeg button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        document.getElementById("txtIn").value = PRESETS[b.dataset.p];
+        renderPatcher();
+      });
+    });
+    renderPatcher();
+
+    const LN2 = Math.log(2);
+    EdUI.renderLineChart(
+      "#byteChart",
+      [
+        { label: "Byte Baseline 6L (brut)", color: INKS.charcoal, dashed: true, points: bBase.eval_curve.map((p) => ({ x: p.flops_seen, y: p.val_loss / LN2 })) },
+        { label: "Entropy Patch 6L (Piste 03)", color: INKS.vermilion, points: bPatch.eval_curve.map((p) => ({ x: p.flops_seen, y: p.val_loss / LN2 })) },
+      ],
+      { xLabel: "FLOPs cumulés", yLabel: "Bits-Per-Byte (↓)" }
+    );
+  </script>
+</body>
+</html>

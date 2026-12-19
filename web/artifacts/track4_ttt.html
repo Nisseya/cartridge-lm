@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>04 · Fast Weights &amp; Test-Time Training (DeltaNet) — rsilab</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <article class="article">
+    <div class="kicker">Piste 04 · Tuer le KV-Cache sur Long Contexte</div>
+    <h1>Fast Weights &amp; Test-Time Training (DeltaNet)</h1>
+    <p class="lead">
+      Sur un long contexte, ce n'est pas le calcul qui étouffe le GPU : c'est la croissance linéaire du <strong>KV-cache</strong>
+      et la bande passante mémoire. L'idée <strong>Fast Weights / TTT</strong> remplace ce cache par une
+      <strong>matrice neuronale de taille fixe <i>O</i>(1)</strong> mise à jour par descente de gradient à la volée pendant la lecture.
+    </p>
+
+    <div class="metric-strip" id="strip"></div>
+
+    <h2>Le mécanisme : règle Delta &amp; hybride Sliding Window</h2>
+    <p>
+      À chaque token, la mémoire <i>S</i><sub>t</sub> prédit la valeur associée à la clé courante <i>k</i><sub>t</sub>, mesure
+      son erreur (<i>v</i><sub>t</sub> − <i>v̂</i><sub>t</sub>), et applique un pas de gradient rang-1 pondéré par un taux
+      d'oubli α<sub>t</sub> et un pas d'apprentissage β<sub>t</sub> appris. Dans notre variante <strong>hybride 2:1</strong>,
+      une couche sur trois utilise de la <em>Sliding Window Attention</em> (<i>W</i> = 64) pour préserver la précision locale exacte.
+    </p>
+    <div class="eq-block">
+      <i>v̂</i><sub>t</sub> = <i>S</i><sub>t-1</sub><sup>⊤</sup> <i>k</i><sub>t</sub>
+      &nbsp;&nbsp;|&nbsp;&nbsp;
+      <i>S</i><sub>t</sub> = α<sub>t</sub> <i>S</i><sub>t-1</sub> + β<sub>t</sub> · <i>k</i><sub>t</sub> (<i>v</i><sub>t</sub> − <i>v̂</i><sub>t</sub>)<sup>⊤</sup>
+      &nbsp;&nbsp;|&nbsp;&nbsp;
+      <i>o</i><sub>t</sub> = <i>S</i><sub>t</sub><sup>⊤</sup> <i>q</i><sub>t</sub>
+    </div>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 1</span>Simulateur VRAM d'inférence (modèle 7B : 32 couches, <i>d</i> = 4096)</div>
+      </div>
+      <div class="ctrl-row">
+        <label>Longueur de contexte <i>L</i> = <strong id="vCtx">8 192</strong> tokens
+          <input id="slCtx" type="range" min="8" max="17" step="1" value="13" />
+        </label>
+        <label>Requêtes simultanées (batch) = <strong id="vBs">1</strong>
+          <input id="slBs" type="range" min="1" max="16" step="1" value="1" />
+        </label>
+      </div>
+      <div id="kvBars"></div>
+      <figcaption>
+        À 128k tokens en batch 1, le KV-cache d'un modèle 7B atteint <strong>64 Go de VRAM</strong> — alors que l'état
+        DeltaNet reste figé à 2 Go quelle que soit la longueur de séquence.
+      </figcaption>
+    </figure>
+
+    <h2>Résultats mesurés sur RTX 5080</h2>
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 2</span>FineWeb-Edu : TTT Pur vs TTT Hybride (2:1 SWA) vs Baseline 6L</div>
+      </div>
+      <div id="tttFwChart"></div>
+      <figcaption>
+        Validation loss sur FineWeb-Edu (600 steps, 10 M tokens, implémentation chunk-wise <i>C</i> = 32). L'hybride 2:1
+        comble une large part de l'écart face à l'attention complète tout en gardant un état strictement borné.
+      </figcaption>
+    </figure>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 3</span>Rappel associatif pur sur MQAR (état <i>O</i>(1) vs Attention)</div>
+      </div>
+      <div id="tttMqarChart"></div>
+      <figcaption>
+        Résultat spectaculaire sur MQAR : avec <strong>zéro attention et zéro KV-cache</strong>, notre DeltaNet pur
+        <i>O</i>(1) bondit à <strong>99.37 % dès le step 200</strong> (plus vite que le Transformer Attention à 80.1 % !)
+        et termine à <strong>99.98 % en 11.7 secondes</strong>. Sur FineWeb-Edu court (<i>T</i> = 256), l'attention garde
+        l'avantage en qualité brute (5.51 vs 5.88 pour l'hybride).
+      </figcaption>
+    </figure>
+
+    <h2>Ce qui marche vs. ce qui coince</h2>
+    <div class="split-2">
+      <div class="split-col">
+        <div class="col-label pro">Les gains vérifiés</div>
+        <ul class="ed-list">
+          <li><strong>Mémoire strictement constante <i>O</i>(1)</strong> : aucune explosion VRAM quand le contexte passe de 4k à 128k tokens.</li>
+          <li><strong>Passage chunk-wise ×30 plus rapide</strong> : regrouper la récurrence par blocs de 32 tokens a divisé la VRAM d'entraînement par 2 et multiplié le débit par ~30 vs une boucle token par token.</li>
+          <li><strong>L'hybride DeltaNet + SWA domine le TTT pur</strong> : combiner compression globale <i>O</i>(1) et précision locale sur fenêtre glissante est clairement le bon compromis.</li>
+        </ul>
+      </div>
+      <div class="split-col">
+        <div class="col-label con">Les limites observées</div>
+        <ul class="ed-list">
+          <li><strong>Débit encore en retrait face à FlashAttention</strong> : sans kernel Triton spécialisé (<code>flash-linear-attention</code>), les opérations chunk-wise en PyTorch restent plus lentes que cuDNN SDPA.</li>
+          <li><strong>Capacité finie d'état</strong> : quand trop de faits arbitraires doivent être rappelés exactement (MQAR / Needle in a Haystack extrême), une matrice <i>d</i> × <i>d</i> finit par saturer.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="ed-note">
+      <span class="note-tag">Verdict pour un run 12h / H100</span>
+      L'architecture <strong>Hybride 3:1 (DeltaNet + Sliding Window)</strong> est l'une des pistes les plus sérieuses pour les
+      longs contextes (16k–128k). Avant de lancer un gros run 12h, installer les kernels Triton <code>flash-linear-attention</code>
+      supprimera totalement la <em>kernel tax</em>.
+    </div>
+
+    <footer class="page-foot">
+      <a href="track3_patching.html">← 03 · Dynamic Patching</a>
+      <a href="track5_bitnet.html">05 · BitNet 1.58-bit &amp; Micro-MoE →</a>
+    </footer>
+  </article>
+
+  <script src="../data/benchmarks.js"></script>
+  <script src="shared.js"></script>
+  <script>
+    EdUI.initPage("t4");
+    const D = window.RSILAB_DATA;
+    const fw = D.fineweb_runs;
+    const pure = fw.fw_t4_ttt_pure_6L, hyb = fw.fw_t4_ttt_hybrid_6L, base = fw.fw_baseline_6L;
+    const mqTTT = D.mqar_runs.mqar_t4_ttt_pure_2L, mqBase = D.mqar_runs.mqar_baseline_2L;
+    const INKS = EdUI.INKS;
+    const lastMem = D.t4_memory_scaling[D.t4_memory_scaling.length - 1];
+
+    document.getElementById("strip").innerHTML = [
+      { k: "FineWeb · TTT Hybride", v: EdUI.fmtNum(hyb.best_val_loss, 3), cls: "", sub: `vs Baseline 6L (${EdUI.fmtNum(base.best_val_loss, 3)})` },
+      { k: "FineWeb · TTT Pur", v: EdUI.fmtNum(pure.best_val_loss, 3), cls: "", sub: `0 couche attention · ${EdUI.fmtInt(pure.avg_tok_per_sec)} tok/s` },
+      { k: "MQAR · TTT Pur 2L", v: EdUI.fmtNum((mqTTT?.final_val_acc || 0) * 100, 1) + " %", cls: "accent", sub: "Rappel associatif sans KV-cache" },
+      { k: "Mémoire à 16k ctx", v: EdUI.fmtNum(lastMem.transformer_kv_mb / lastMem.ttt_pure_state_mb, 1) + "×", cls: "forest", sub: "Réduction VRAM vs KV-cache" },
+    ]
+      .map((m) => `<div class="metric-cell"><div class="metric-k">${m.k}</div><div class="metric-v ${m.cls}">${m.v}</div><div class="metric-sub">${m.sub}</div></div>`)
+      .join("");
+
+    function renderKV() {
+      const L = Math.pow(2, Number(document.getElementById("slCtx").value));
+      const B = Number(document.getElementById("slBs").value);
+      document.getElementById("vCtx").textContent = L.toLocaleString("fr-FR");
+      document.getElementById("vBs").textContent = B;
+      const kvGB = (B * 2 * 32 * 32 * L * 128 * 2) / 1024 ** 3;
+      const tttGB = (B * 32 * 32 * 128 * 128 * 4) / 1024 ** 3;
+      const hybGB = (B * (24 * 32 * 128 * 128 * 4 + 8 * 2 * 32 * Math.min(L, 1024) * 128 * 2)) / 1024 ** 3;
+      EdUI.renderBars(
+        "#kvBars",
+        [
+          { label: "Transformer standard — KV-Cache O(L)", value: kvGB, color: INKS.vermilion, display: kvGB.toFixed(2) + " Go" },
+          { label: "Hybride 3:1 — DeltaNet + SWA (W = 1024)", value: hybGB, color: INKS.slate, display: hybGB.toFixed(2) + " Go (borné)" },
+          { label: "DeltaNet Pur — État matriciel O(1)", value: tttGB, color: INKS.forest, display: tttGB.toFixed(2) + " Go (constant)" },
+        ],
+        { maxVal: Math.max(kvGB, tttGB, 1) }
+      );
+    }
+    ["slCtx", "slBs"].forEach((id) => document.getElementById(id).addEventListener("input", renderKV));
+    renderKV();
+
+    EdUI.renderLineChart(
+      "#tttFwChart",
+      [
+        { label: "Baseline 6L (Attention)", color: INKS.charcoal, dashed: true, points: base.eval_curve.map((p) => ({ x: p.step, y: p.val_loss })) },
+        { label: "TTT Hybride 2:1 (DeltaNet + SWA)", color: INKS.slate, points: hyb.eval_curve.map((p) => ({ x: p.step, y: p.val_loss })) },
+        { label: "TTT Pur (DeltaNet O(1))", color: INKS.forest, points: pure.eval_curve.map((p) => ({ x: p.step, y: p.val_loss })) },
+      ],
+      { xLabel: "Steps (FineWeb-Edu)", yLabel: "Validation Loss (↓)" }
+    );
+
+    EdUI.renderLineChart(
+      "#tttMqarChart",
+      [
+        { label: "Baseline 2L (Attention)", color: INKS.charcoal, dashed: true, points: mqBase.eval_curve.map((p) => ({ x: p.step, y: p.val_acc * 100 })) },
+        { label: "TTT Pur 2L (DeltaNet O(1))", color: INKS.vermilion, points: mqTTT.eval_curve.map((p) => ({ x: p.step, y: p.val_acc * 100 })) },
+      ],
+      { xLabel: "Steps (MQAR)", yLabel: "Précision (%)", yMin: 0, yMax: 105, yFormat: (v) => v.toFixed(0) + "%" }
+    );
+  </script>
+</body>
+</html>

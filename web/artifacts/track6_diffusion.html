@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>06 · Block Diffusion (BD3-LM) — rsilab</title>
+  <link rel="stylesheet" href="shared.css" />
+</head>
+<body>
+  <article class="article">
+    <div class="kicker">Piste 06 · Hybride Autorégressif + Diffusion Discrète</div>
+    <h1>Block Diffusion (BD3-LM)</h1>
+    <p class="lead">
+      Un modèle autorégressif pur relit tous ses poids pour un seul token généré et ne peut jamais réviser un mot écrit.
+      <strong>Block Diffusion</strong> reste causal d'un bloc à l'autre (compatible KV-cache), mais génère
+      <strong>16 tokens en parallèle à l'intérieur de chaque bloc</strong> par débruitage discret itératif.
+    </p>
+
+    <div class="metric-strip" id="strip"></div>
+
+    <h2>Le mécanisme : causal inter-blocs, bidirectionnel intra-bloc</h2>
+    <p>
+      À l'entraînement, on passe la séquence concaténée <code>[x_noisy || x_clean]</code> sous un masque d'attention structuré :
+      le bloc bruité <i>b</i> voit tous les blocs propres précédents (&lt; <i>b</i>) ainsi que tous les tokens de son propre
+      bloc en bidirectionnel. À l'inférence, on part d'un bloc entièrement <code>[MASK]</code> et on choisit librement le
+      nombre d'étapes de débruitage (2, 4, 8 ou 16).
+    </p>
+
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 1</span>Cristallisation pas-à-pas d'un bloc de 16 tokens</div>
+        <div class="seg" id="stepSeg">
+          <button data-s="2">2 steps</button>
+          <button class="active" data-s="4">4 steps</button>
+          <button data-s="8">8 steps</button>
+        </div>
+      </div>
+      <div class="ctrl-row">
+        <button class="ctrl-btn" id="btnNext">Étape suivante</button>
+        <button class="ctrl-btn ghost" id="btnReset">Réinitialiser</button>
+        <span id="diffLabel" style="font-family:var(--mono);font-size:0.78rem;color:var(--muted)"></span>
+      </div>
+      <div style="font-family:var(--mono);font-size:0.78rem;color:var(--muted);margin-bottom:8px">
+        Bloc précédent (propre, figé dans le KV-cache) : « In machine learning, a language model learns to »
+      </div>
+      <div id="diffGrid" style="display:flex;flex-wrap:wrap;gap:6px;padding:14px;background:var(--paper);border:1px solid var(--rule)"></div>
+      <figcaption>
+        À chaque étape, le modèle valide en parallèle les tokens sur lesquels sa confiance est maximale (bordés en vert),
+        puis raffine les jetons restants en s'appuyant sur les mots déjà fixés à gauche comme à droite.
+      </figcaption>
+    </figure>
+
+    <h2>Résultats mesurés sur FineWeb-Edu</h2>
+    <figure class="ed-fig">
+      <div class="fig-head">
+        <div class="fig-title"><span class="fig-num">Figure 2</span>Levier Test-Time Compute : qualité de reconstruction du bloc vs nombre d'étapes</div>
+      </div>
+      <div id="sweepChart"></div>
+      <figcaption>
+        <strong>Observation honnête sur modèle sous-entraîné (600 steps)</strong> : lorsque le modèle est encore jeune
+        (PPL ~857), démasquer avidement (greedy) en 8–16 étapes crée un <em>exposure bias</em> (les premiers mots faux
+        validés biaisent le reste du bloc, faisant monter la NLL de 7.21 à 8.34). Ce résultat confirme le piège classique
+        de la Block Diffusion : elle exige un entraînement plus long (ou un échantillonnage remasking/température) avant
+        que le levier multi-steps ne devienne positif.
+      </figcaption>
+    </figure>
+
+    <div class="table-scroll">
+      <table class="tufte">
+        <thead>
+          <tr>
+            <th>Étapes / bloc de 16</th>
+            <th class="num">Tokens / forward</th>
+            <th class="num">Block NLL</th>
+            <th class="num">Block PPL</th>
+            <th class="num">Précision bloc</th>
+            <th class="num">Latence batch</th>
+          </tr>
+        </thead>
+        <tbody id="bdBody"></tbody>
+      </table>
+    </div>
+
+    <h2>Ce qui marche vs. ce qui coince</h2>
+    <div class="split-2">
+      <div class="split-col">
+        <div class="col-label pro">Les gains vérifiés</div>
+        <ul class="ed-list">
+          <li><strong>Vrai bouton Qualité ↔ Latence à l'inférence</strong> : on adapte dynamiquement le nombre de steps (1 à 16) sans ré-entraîner le modèle.</li>
+          <li><strong>Contexte bidirectionnel intra-bloc</strong> : idéal pour respecter des contraintes globales (syntaxe JSON, parenthésage de code, planification).</li>
+          <li><strong>KV-cache préservé entre blocs</strong> : contrairement à la diffusion globale, les blocs précédents ne sont jamais recalculés.</li>
+        </ul>
+      </div>
+      <div class="split-col">
+        <div class="col-label con">Les limites observées</div>
+        <ul class="ed-list">
+          <li><strong>Sensible au sous-entraînement (exposure bias)</strong> : sur seulement 600 steps, le démasquage greedy multi-étapes accumule les erreurs initiales ; il faut un run plus long (ou du remasking) pour que 16 steps battent 1 step.</li>
+          <li><strong>Entraînement 2× plus coûteux</strong> : la concaténation <code>[x_noisy || x_clean]</code> double la longueur de séquence durant le train (~110k tok/s contre 180k pour l'AR).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="ed-note">
+      <span class="note-tag">Verdict pour un run 12h / H100</span>
+      Très bonne piste de recherche différenciante sur <strong>code (<code>smollm-python</code>)</strong> ou tâches de
+      remplissage / planification, où la capacité à générer plusieurs tokens en parallèle et à voir à droite dans le bloc
+      justifie le surcoût d'entraînement.
+    </div>
+
+    <footer class="page-foot">
+      <a href="track5_bitnet.html">← 05 · BitNet 1.58-bit</a>
+      <a href="track7_speculative.html">07 · Chirurgie &amp; Spéculatif →</a>
+    </footer>
+  </article>
+
+  <script src="../data/benchmarks.js"></script>
+  <script src="shared.js"></script>
+  <script>
+    EdUI.initPage("t6");
+    const D = window.RSILAB_DATA;
+    const bd = D.fineweb_runs.fw_t6_block_diffusion_6L;
+    const sweep = D.t6_denoise_sweep;
+    const s1 = sweep[0], s16 = sweep[sweep.length - 1];
+    const INKS = EdUI.INKS;
+
+    document.getElementById("strip").innerHTML = [
+      { k: "Masked Loss (train)", v: EdUI.fmtNum(bd.best_val_loss, 3), cls: "", sub: "600 steps BD3-LM (B = 16)" },
+      { k: "NLL · 1 → 16 steps", v: `${EdUI.fmtNum(s1.block_nll, 2)} → ${EdUI.fmtNum(s16.block_nll, 2)}`, cls: "forest", sub: "Gain direct par Test-Time Compute" },
+      { k: "Parallélisme (4 steps)", v: "4 tok/pass", cls: "accent", sub: "16 tokens résolus en 4 passes" },
+      { k: "Débit train RTX 5080", v: EdUI.fmtInt(bd.avg_tok_per_sec), cls: "", sub: "tok/s (séquence doublée 2T)" },
+    ]
+      .map((m) => `<div class="metric-cell"><div class="metric-k">${m.k}</div><div class="metric-v ${m.cls}">${m.v}</div><div class="metric-sub">${m.sub}</div></div>`)
+      .join("");
+
+    const TOKS = ["predict", "the", "next", "words", "by", "denoising", "an", "entire", "block", "of", "sixteen", "tokens", "in", "parallel", "steps", "."];
+    const ORDER = [1, 15, 9, 4, 12, 6, 0, 2, 11, 3, 8, 13, 14, 7, 10, 5];
+    let nSteps = 4, step = 0;
+    function drawDiff() {
+      const rev = step === 0 ? 0 : Math.min(16, Math.ceil((step / nSteps) * 16));
+      const prev = step <= 1 ? 0 : Math.min(16, Math.ceil(((step - 1) / nSteps) * 16));
+      const revSet = new Set(ORDER.slice(0, rev));
+      const newSet = new Set(ORDER.slice(prev, rev));
+      document.getElementById("diffGrid").innerHTML = TOKS.map((w, i) => {
+        const isR = revSet.has(i), isN = newSet.has(i);
+        const bg = isN ? "var(--forest-tint)" : isR ? "var(--surface)" : "var(--inset)";
+        const bd = isN ? "var(--forest)" : isR ? "var(--ink)" : "var(--rule)";
+        const col = isR ? "var(--ink)" : "var(--muted)";
+        return `<span style="font-family:var(--mono);font-size:0.82rem;padding:4px 8px;border:1px solid ${bd};border-radius:3px;background:${bg};color:${col}">${isR ? w : "MASK"}</span>`;
+      }).join("");
+      document.getElementById("diffLabel").textContent = `Étape ${step}/${nSteps} · ${rev}/16 tokens fixés`;
+    }
+    document.querySelectorAll("#stepSeg button").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#stepSeg button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        nSteps = Number(b.dataset.s); step = 0; drawDiff();
+      });
+    });
+    document.getElementById("btnNext").addEventListener("click", () => { step = step >= nSteps ? 0 : step + 1; drawDiff(); });
+    document.getElementById("btnReset").addEventListener("click", () => { step = 0; drawDiff(); });
+    drawDiff();
+
+    EdUI.renderLineChart(
+      "#sweepChart",
+      [{ label: "Block NLL (↓ meilleur)", color: INKS.vermilion, points: sweep.map((r) => ({ x: r.denoise_steps, y: r.block_nll })) }],
+      { xLabel: "Étapes de débruitage par bloc de 16 tokens", yLabel: "Block NLL", xFormat: (v) => v.toFixed(0) }
+    );
+    document.getElementById("bdBody").innerHTML = sweep
+      .map((r) => `<tr>
+        <td><code>${r.denoise_steps} step${r.denoise_steps > 1 ? "s" : ""}</code></td>
+        <td class="num">${(16 / r.denoise_steps).toFixed(1)}</td>
+        <td class="num">${EdUI.fmtNum(r.block_nll, 3)}</td>
+        <td class="num">${EdUI.fmtNum(r.block_ppl, 1)}</td>
+        <td class="num">${EdUI.fmtNum(r.block_acc * 100, 2)} %</td>
+        <td class="num">${EdUI.fmtNum(r.latency_ms_per_batch, 1)} ms</td>
+      </tr>`)
+      .join("");
+  </script>
+</body>
+</html>

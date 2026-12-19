@@ -1,0 +1,60 @@
+# Palier L — Flagship First Run (202M params, 2.06B tokens 100% uniques mixtes, ~14-15h sur RTX 5080)
+# Architecture : micro_qwen4_ram_cpu (8x Householder Exact-WY DeltaNet RAM + Cross-MoD CPU x3
+#                + Per-Loop LoRA-Relay r=16 + Multi-Hop Semantic PKM 65,536 slots + Coda)
+# Dataset mixte : 47% FineWeb-Edu + 23% Cosmopedia v2 + 20% CodeParrot Python + 10% FineMath-4plus
+notes: "Palier L Flagship v1: micro_qwen4_ram_cpu 202M (d=1024, hd=64, T=1024, rope_theta=100k, 2.06B mixed edu+code+math tokens)."
+tags: ["palier-L", "flagship", "micro-qwen4", "ram-cpu", "cross-mod", "pkm", "code-mix"]
+
+model:
+  arch: micro_qwen4_ram_cpu
+  vocab_size: 50304
+  n_layer: 12
+  n_head: 16
+  n_kv_head: 4
+  d_model: 1024
+  max_seq_len: 1024
+  rope_theta: 100000.0
+  dropout: 0.0
+  tie_embeddings: true
+  qk_norm: true
+  extra:
+    ram_layers: 8
+    num_loops: 3
+    capacity_schedule: [1.0, 0.5, 0.25]
+    use_pkm: true
+    use_lora_relay: true
+    lora_rank: 16
+    pkm_n_keys: 256
+    pkm_k_dim: 128
+    d_mem: 384
+    pkm_heads: 4
+    pkm_top_k: 16
+    use_chunked_ce: true
+    gradient_checkpointing: false
+
+data:
+  source: memmap
+  data_dir: data/mix-2.5b-edu-code
+  seq_len: 1024
+  tokenizer: gpt2
+  num_workers: 4
+
+train:
+  run_name: palier_L_ram_cpu_202m_mix
+  output_dir: runs/palier_L
+  seed: 1337
+  # 8 * 8 * 1024 = 65,536 tok/step -> 31,500 steps = 2.064B unique tokens (~14-15h @ ~38.4k tok/s)
+  max_steps: 31500
+  batch_size: 8
+  grad_accum_steps: 8
+  lr: 4.5e-4
+  min_lr_ratio: 0.08
+  weight_decay: 0.1
+  warmup_steps: 500
+  precision: bf16
+  compile_model: true
+  eval_interval: 500
+  eval_batches: 32
+  log_interval: 50
+  save_interval: 1000
+  use_tensorboard: true

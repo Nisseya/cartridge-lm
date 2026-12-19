@@ -1,0 +1,54 @@
+# Scaling Ladder — Palier S (700M tokens FineWeb-Edu, Architecture Cible Inédite)
+# Marche 4 : Micro-Qwen4 + PKM Sémantique + Cœur Récurrent Adaptatif MoD (100% -> 50% -> 25%)
+# Profondeur effective max : 1 + 3*3 + 1 = 11 couches, coût moyen : 1 + 3*1.75 + 1 = 7.25 couches (~iso-FLOPs vs 8L)
+# avec 37% moins de poids backbone et rappel PKM multi-sauts en espace latent !
+notes: "Ladder Palier S — Marche 4: micro_qwen4_looped_pkm (MoD 1.0/0.5/0.25 + RAG latent multi-sauts PKM)."
+tags: ["ladder", "palier-S", "micro-qwen4", "looped", "pkm", "mod"]
+
+model:
+  arch: micro_qwen4_looped_pkm
+  vocab_size: 50304
+  n_layer: 8
+  n_head: 8
+  n_kv_head: 4
+  d_model: 512
+  max_seq_len: 512
+  dropout: 0.0
+  tie_embeddings: true
+  qk_norm: true
+  extra:
+    core_layers: 3
+    num_loops: 3
+    capacity_schedule: [1.0, 0.5, 0.25]
+    pkm_n_keys: 256      # 65,536 slots froids (interrogés à chaque boucle sur les tokens durs!)
+    pkm_k_dim: 128
+    d_mem: 256
+    pkm_heads: 4
+    pkm_top_k: 16
+    use_chunked_ce: true
+
+data:
+  source: memmap
+  data_dir: data/fineweb-edu-1.5b
+  seq_len: 512
+  tokenizer: gpt2
+  num_workers: 4
+
+train:
+  run_name: ladder_S_4_qwen4_looped_pkm
+  output_dir: runs/scaling_ladder
+  seed: 1337
+  max_steps: 10680
+  batch_size: 32
+  grad_accum_steps: 4
+  lr: 6.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  warmup_steps: 300
+  precision: bf16
+  compile_model: true
+  eval_interval: 250
+  eval_batches: 32
+  log_interval: 50
+  save_interval: 1000
+  use_tensorboard: true

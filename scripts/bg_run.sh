@@ -23,8 +23,9 @@ if tmux has-session -t "$SESSION" 2>/dev/null; then
   exit 1
 fi
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CMD="$*"
-tmux new-session -d -s "$SESSION" "cd /home/nisseya/rsi && ($CMD) 2>&1 | tee -a '$LOG'"
+tmux new-session -d -s "$SESSION" "cd '$REPO_ROOT' && ($CMD) 2>&1 | tee -a '$LOG'"
 echo "Started persistent tmux session '$SESSION'"
 echo "  Log    : $LOG"
 echo "  Follow : tail -f $LOG"

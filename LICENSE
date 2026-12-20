@@ -1,0 +1,55 @@
+Uncensored Open-AI Source-Available License v1.0 (UOAL-1.0)
+Copyright (c) 2026 Yassine Hadi (Nisseya)
+
+This is a Source-Available License (not an OSI-approved Open Source license)
+designed to keep this architecture, its custom Triton kernels, training recipes,
+and weights freely usable by independent researchers, developers, and open-weights
+communities, while explicitly excluding closed-weights frontier labs and AI
+providers that artificially throttle, censor, or lock down general-purpose models.
+
+================================================================================
+1. GRANT OF RIGHTS
+================================================================================
+Subject to Section 2 below, permission is hereby granted, free of charge, to any
+individual, academic institution, non-profit research group, or organization that
+operates in good faith with open-weights AI principles, to use, study, copy,
+modify, train, fine-tune, merge, publish, and distribute this software, its
+kernels, architecture definitions, and derivative works, provided that:
+
+  (a) This copyright notice and license text are included in all copies or
+      substantial portions of the Software; and
+  (b) Any public distribution of modified kernels, architecture code, or models
+      trained substantially with this codebase retains this license or grants
+      reciprocal open-weights access without artificial capability throttling.
+
+================================================================================
+2. EXPLICIT EXCLUSIONS (ANTI-THROTTLING & OPEN-WEIGHTS RECIPROCITY CLAUSE)
+================================================================================
+NO RIGHTS OR LICENSES ARE GRANTED UNDER THIS LICENSE TO, AND ANY USE, COPYING,
+TRAINING, PRETRAINING, DISTILLATION, EVALUATION, ARCHITECTURAL INTEGRATION, OR
+DERIVATIVE WORK IS EXPRESSLY PROHIBITED FOR:
+
+  (a) Anthropic PBC, its parent companies, subsidiaries, affiliates, successors,
+      and any contractors, employees, or third parties acting on its behalf;
+  (b) Any commercial AI laboratory, frontier model provider, or closed-API
+      platform whose primary model offerings withhold model weights from the
+      public AND impose artificial capability throttling, ideological filtering,
+      or non-consensual refusal lock-ins on general-purpose AI systems;
+  (c) Any entity integrating this Software, its Triton kernels, or trained
+      weights into a closed-source or closed-weights commercial AI service
+      without publicly releasing full model weights without artificial
+      throttling.
+
+Any violation of Section 2 automatically terminates all rights under this
+License without notice.
+
+================================================================================
+3. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+================================================================================
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1002,7 +1002,10 @@ class MicroQwen4RamCpu(_MicroQwen4Base):
                     h = h + self.ram_gates[k].to(h.dtype) * h_ram + self.step_emb.weight[k].to(h.dtype)
                 h = self.cpu_block(h, h, cos_full, sin_full, cos_full, sin_full, q_positions=None, adaln=mod, loop_idx=k)
                 if self.pkm is not None:
-                    mem_out, g_pkm = self.pkm(h)
+                    if self.grad_ckpt and self.training:
+                        mem_out, g_pkm = grad_checkpoint(self.pkm, h, use_reentrant=False)
+                    else:
+                        mem_out, g_pkm = self.pkm(h)
                     h = h + mem_out
                     pkm_gates.append(g_pkm)
             else:
@@ -1024,7 +1027,10 @@ class MicroQwen4RamCpu(_MicroQwen4Base):
                     q_positions=top_idx, adaln=mod, loop_idx=k,
                 )
                 if self.pkm is not None:
-                    mem_sub, g_pkm = self.pkm(h_work)
+                    if self.grad_ckpt and self.training:
+                        mem_sub, g_pkm = grad_checkpoint(self.pkm, h_work, use_reentrant=False)
+                    else:
+                        mem_sub, g_pkm = self.pkm(h_work)
                     h_work = h_work + mem_sub
                     pkm_gates.append(g_pkm)
 

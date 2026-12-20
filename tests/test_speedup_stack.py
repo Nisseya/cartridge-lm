@@ -12,8 +12,14 @@ from pathlib import Path
 import torch
 
 from rsilab.config import DataConfig, ExperimentConfig, ModelConfig, TrainConfig
+from rsilab.data.memmap import MultiShardMemmapDataset
 from rsilab.engine import MuonWithAuxAdam, partition_muon_params, train
-from rsilab.engine.muon import zeropower_via_newtonschulz5
+from rsilab.engine.muon import (
+    bf16_stochastic_wd_add_,
+    cast_muon_params_to_bf16,
+    zeropower_via_newtonschulz5,
+    zeropower_via_newtonschulz5_batched,
+)
 from rsilab.engine.trainer import get_lr
 from rsilab.models import build_model
 
@@ -28,6 +34,15 @@ def test_newton_schulz_orthogonalizes_matrix() -> None:
     off_diag = (gram - torch.diag(gram.diag())).abs().mean().item()
     assert off_diag < 0.05
     assert 0.7 < gram.diag().mean().item() < 1.2
+
+
+def test_newton_schulz_batched_matches_unbatched() -> None:
+    torch.manual_seed(7)
+    for shape in [(4, 32, 64), (4, 64, 32), (3, 32, 32)]:
+        g = torch.randn(shape)
+        batched = zeropower_via_newtonschulz5_batched(g, steps=5)
+        unbatched = torch.stack([zeropower_via_newtonschulz5(g[i], steps=5) for i in range(shape[0])], dim=0)
+        assert torch.allclose(batched, unbatched, atol=1e-5, rtol=1e-5)
 
 
 def test_wsd_lr_schedule_phases() -> None:
@@ -196,3 +211,43 @@ def test_init_from_switches_adamw_to_muon_and_enables_mtp(tmp_path: Path) -> Non
     assert s2["optimizer"] == "muon"
     assert s2["lr_schedule"] == "wsd"
     assert s2["best_val_loss"] < 10.0
+
+
+def test_bf16_stochastic_rounding_and_multi_shard_memmap(tmp_path: Path) -> None:
+    # 1. Unbiased sub-ULP BF16 stochastic rounding on CPU fallback
+    torch.manual_seed(0)
+    p = torch.ones(2048, dtype=torch.bfloat16)
+    u = torch.ones(2048, dtype=torch.bfloat16)
+    for s in range(1, 1001):
+        bf16_stochastic_wd_add_(p, u, wd_mult=1.0, alpha=2e-4, seed=s)
+    assert abs(p.float().mean().item() - 1.2) < 0.015
+
+    # 2. cast_muon_params_to_bf16 leaves embeddings/PKM/norms in FP32
+    mcfg = ModelConfig(
+        arch="micro_qwen4_ram_cpu",
+        vocab_size=64,
+        n_layer=4,
+        n_head=4,
+        n_kv_head=2,
+        d_model=32,
+        max_seq_len=32,
+        extra={"ram_layers": 2, "num_loops": 2, "capacity_schedule": [1.0, 0.5], "use_pkm": False},
+    )
+    model = build_model(mcfg)
+    bf16_n, fp32_n = cast_muon_params_to_bf16(model)
+    assert bf16_n > 0 and fp32_n > 0
+    assert model.tok_emb.weight.dtype == torch.float32
+
+    # 3. Extensible MultiShardMemmapDataset spanning multiple .bin files
+    import numpy as np
+
+    s0 = tmp_path / "train_000.bin"
+    s1 = tmp_path / "train_001.bin"
+    np.arange(500, dtype=np.uint16).tofile(s0)
+    np.arange(500, 1000, dtype=np.uint16).tofile(s1)
+    ds = MultiShardMemmapDataset([s0, s1], seq_len=32, deterministic_strided=True)
+    assert len(ds) >= 30
+    x0, y0 = ds[0]
+    x_last, y_last = ds[len(ds) - 1]
+    assert x0.shape == (32,) and y0.shape == (32,)
+    assert int(x_last[0].item()) >= 500 and int(y_last[0].item()) == int(x_last[0].item()) + 1

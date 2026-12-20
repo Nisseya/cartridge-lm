@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 import numpy as np
 import tiktoken
 import torch
+import torch.nn.functional as F
 
 from explore_ram_cpu import MiniPythonV2Dataset
 from rsilab.config import ExperimentConfig
@@ -35,7 +36,10 @@ from train_playground_models import PlaygroundPythonModel
 
 PY_CKPT_DIR = Path("runs/playground_py")
 LADDER_DIR = Path("runs/scaling_ladder")
+PALIER_L_DIR = Path("runs/palier_L")
+POST_TRAIN_DIR = PALIER_L_DIR / "post_train"
 WEB_DIR = Path("web/artifacts")
+EOT_TOKEN = 50256
 VARS = MiniPythonV2Dataset.VARS
 TOK2ID = MiniPythonV2Dataset.TOK2ID
 ID2TOK = MiniPythonV2Dataset.ID2TOK
@@ -257,9 +261,9 @@ def parse_and_execute_python(code: str) -> dict[str, Any]:
 # Model Manager (Thread-safe GPU inference for Python + Palier S models)
 # ---------------------------------------------------------------------------
 class PlaygroundEngine:
-    def __init__(self) -> None:
+    def __init__(self, device_pref: str = "auto") -> None:
         configure_torch_backends(True)
-        self.device = resolve_device("auto").device
+        self.device = resolve_device(device_pref).device
         self.lock = threading.Lock()
         self.py_models: dict[str, PlaygroundPythonModel] = {}
         self.py_meta: dict[str, Any] = {}
@@ -288,20 +292,82 @@ class PlaygroundEngine:
             self.py_meta[name] = {"params": ckpt["params"], "scores": ckpt["scores"]}
         console.print(f"[green]Loaded {len(self.py_models)} Python Playground models on {self.device}.[/green]")
 
-    def _ensure_text_models(self) -> None:
-        if self.text_models or not LADDER_DIR.exists():
-            return
-        for d in sorted(LADDER_DIR.iterdir()):
-            ckpt_p = d / "best.pt"
-            if not d.is_dir() or not ckpt_p.exists():
+    def _load_ckpt_into_slot(self, label: str, ckpt_p: Path) -> dict[str, Any]:
+        ckpt = torch.load(ckpt_p, map_location="cpu", weights_only=False)
+        cfg = ExperimentConfig.from_dict(ckpt["config"])
+        cfg.model.extra["mtp_weight"] = 0.0
+        m = build_model(cfg.model)
+        m.load_state_dict(ckpt["model_state_dict"], strict=False)
+        m.to(self.device).eval()
+        self.text_models[label] = (m, cfg)
+        step = ckpt.get("step", "?")
+        metrics = ckpt.get("metrics") or {}
+        console.print(f"[green]Loaded {label} from {ckpt_p} on {self.device}.[/green]")
+        return {"label": label, "path": str(ckpt_p), "step": step, "val_loss": metrics.get("val_loss")}
+
+    def _load_palier_l_family(self) -> list[dict[str, Any]]:
+        """Load Base 203M + Full SFT 203M + Frozen-Brain PKM Cartridge if present."""
+        loaded: list[dict[str, Any]] = []
+        # Clear old Palier L entries
+        self.text_models = {k: v for k, v in self.text_models.items() if not k.startswith("Palier L ")}
+
+        sft_p = POST_TRAIN_DIR / "sft_full_203m_python_chat" / "best.pt"
+        if sft_p.exists():
+            loaded.append(self._load_ckpt_into_slot("Palier L 203M · Full SFT (Chat+Python)", sft_p))
+
+        pkm_p = POST_TRAIN_DIR / "pkm_cartridge_python_chat" / "best.pt"
+        if pkm_p.exists():
+            loaded.append(self._load_ckpt_into_slot("Palier L 203M · Cartouche PKM 53MB (Cerveau gelé)", pkm_p))
+
+        base_p = self._find_latest_palier_l_ckpt()
+        if base_p is not None:
+            ck = torch.load(base_p, map_location="cpu", weights_only=False)
+            step = ck.get("step", "?")
+            vl = (ck.get("metrics") or {}).get("val_loss")
+            tag = f"val={vl:.3f}" if isinstance(vl, (int, float)) else base_p.name
+            loaded.append(self._load_ckpt_into_slot(f"Palier L 203M · Base step {step} ({tag})", base_p))
+        return loaded
+
+    def _find_latest_palier_l_ckpt(self) -> Path | None:
+        if not PALIER_L_DIR.exists():
+            return None
+        candidates: list[Path] = []
+        for d in PALIER_L_DIR.iterdir():
+            if not d.is_dir() or d.name == "post_train":
                 continue
-            ckpt = torch.load(ckpt_p, map_location="cpu", weights_only=False)
-            cfg = ExperimentConfig.from_dict(ckpt["config"])
-            m = build_model(cfg.model)
-            m.load_state_dict(ckpt["model_state_dict"])
-            m.to(self.device).eval()
-            self.text_models[cfg.train.run_name] = (m, cfg)
-        console.print(f"[green]Loaded {len(self.text_models)} Palier S text models on {self.device}.[/green]")
+            for fname in ("best.pt", "last.pt"):
+                p = d / fname
+                if p.exists():
+                    candidates.append(p)
+        if not candidates:
+            return None
+        return max(candidates, key=lambda p: p.stat().st_mtime)
+
+    def _ensure_text_models(self, include_palier_s: bool = False) -> None:
+        has_l = any(k.startswith("Palier L ") for k in self.text_models)
+        if not has_l:
+            self._load_palier_l_family()
+        if include_palier_s and LADDER_DIR.exists():
+            has_s = any(k.startswith("ladder_S_") for k in self.text_models)
+            if not has_s:
+                for d in sorted(LADDER_DIR.iterdir()):
+                    ckpt_p = d / "best.pt"
+                    if not d.is_dir() or not ckpt_p.exists():
+                        continue
+                    ckpt = torch.load(ckpt_p, map_location="cpu", weights_only=False)
+                    cfg = ExperimentConfig.from_dict(ckpt["config"])
+                    m = build_model(cfg.model)
+                    m.load_state_dict(ckpt["model_state_dict"], strict=False)
+                    m.to(self.device).eval()
+                    self.text_models[cfg.train.run_name] = (m, cfg)
+                console.print(f"[green]Loaded Palier S models (total {len(self.text_models)} text models).[/green]")
+
+    def reload_palier_l(self) -> dict[str, Any]:
+        with self.lock:
+            loaded = self._load_palier_l_family()
+        if not loaded:
+            raise ValueError("Aucun checkpoint Palier L trouvé dans runs/palier_L/.")
+        return {"loaded": loaded, "label": " | ".join(x["label"] for x in loaded)}
 
     @torch.no_grad()
     def run_python(self, code: str) -> dict[str, Any]:
@@ -372,63 +438,135 @@ class PlaygroundEngine:
         }
 
     @torch.no_grad()
-    def run_chat(self, prompt: str, max_new_tokens: int = 60, temperature: float = 0.7, top_k: int = 40) -> dict[str, Any]:
+    def _extract_ram_cpu_prompt_routing(self, model: torch.nn.Module, x: torch.Tensor, prompt_ids: list[int]) -> list[dict[str, Any]]:
+        """Extract live Cross-MoD loop depth (1..3) on prompt tokens from MicroQwen4RamCpu."""
+        t_p = x.shape[1]
+        h = model.tok_emb(x)
+        cos_f, sin_f = model.rope(t_p, h.dtype)
+        for blk in model.ram_blocks:
+            h = blk(h, cos_f, sin_f)
+        h_ram = h
+        # Loop 0 (100%)
+        h = model.cpu_block(h, h, cos_f, sin_f, cos_f, sin_f, q_positions=None, adaln=model.loop_mod[0].to(h.dtype), loop_idx=0)
+        if model.pkm is not None:
+            mem0, _ = model.pkm(h)
+            h = h + mem0
+        # Loop 1 router (top 50%)
+        r1 = model.mod_routers[0](h).squeeze(-1)
+        k1 = max(1, int(round(t_p * model.capacity_schedule[1])))
+        _, idx1 = torch.topk(r1, k=k1, dim=1, sorted=False)
+        idx1, _ = torch.sort(idx1, dim=1)
+        in_l2 = set(idx1[0].cpu().tolist())
+        w1 = torch.sigmoid(torch.gather(r1, 1, idx1)).unsqueeze(-1).to(h.dtype)
+        idx_e1 = idx1.unsqueeze(-1).expand(-1, -1, model.cfg.d_model)
+        h_s1 = torch.gather(h, 1, idx_e1)
+        ram_s1 = torch.gather(h_ram, 1, idx_e1)
+        cos1 = cos_f[0, 0][idx1].unsqueeze(1)
+        sin1 = sin_f[0, 0][idx1].unsqueeze(1)
+        hw1 = h_s1 + model.ram_gates[1].to(h.dtype) * ram_s1 + model.step_emb.weight[1].to(h.dtype)
+        hw1 = model.cpu_block(hw1, h, cos1, sin1, cos_f, sin_f, q_positions=idx1, adaln=model.loop_mod[1].to(h.dtype), loop_idx=1)
+        if model.pkm is not None:
+            m1, _ = model.pkm(hw1)
+            hw1 = hw1 + m1
+        h = h.scatter_add(1, idx_e1, w1 * (hw1 - h_s1))
+        # Loop 2 router (top 25%)
+        r2 = model.mod_routers[1](h).squeeze(-1)
+        k2 = max(1, int(round(t_p * model.capacity_schedule[2])))
+        _, idx2 = torch.topk(r2, k=k2, dim=1, sorted=False)
+        in_l3 = set(idx2[0].cpu().tolist())
+        return [
+            {"tok": self.enc.decode([tid]), "depth": 1 + (1 if pos in in_l2 else 0) + (1 if pos in in_l3 else 0)}
+            for pos, tid in enumerate(prompt_ids)
+        ]
+
+    @torch.no_grad()
+    def _generate_tokens(
+        self,
+        model: torch.nn.Module,
+        x: torch.Tensor,
+        max_new_tokens: int,
+        temperature: float,
+        top_k: int,
+        rep_penalty: float,
+        stop_on_eot: bool,
+    ) -> list[int]:
+        cur = x
+        gen_ids: list[int] = []
+        for _ in range(max_new_tokens):
+            with torch.amp.autocast(device_type=self.device.type, dtype=torch.bfloat16, enabled=self.device.type == "cuda"):
+                out = model(cur)
+            logits = out.logits[:, -1, :].float()
+            if rep_penalty > 1.0:
+                for tid in set(cur[0, -64:].tolist()):
+                    if logits[0, tid] > 0:
+                        logits[0, tid] /= rep_penalty
+                    else:
+                        logits[0, tid] *= rep_penalty
+            logits = logits / max(1e-5, temperature)
+            if top_k > 0:
+                v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
+                logits[logits < v[:, [-1]]] = -float("inf")
+            nxt = torch.multinomial(F.softmax(logits, dim=-1), num_samples=1)
+            tok_id = int(nxt.item())
+            if stop_on_eot and tok_id == EOT_TOKEN:
+                break
+            gen_ids.append(tok_id)
+            cur = torch.cat([cur, nxt], dim=1)
+        return gen_ids
+
+    @torch.no_grad()
+    def run_chat(
+        self,
+        prompt: str,
+        max_new_tokens: int = 80,
+        temperature: float = 0.6,
+        top_k: int = 40,
+        rep_penalty: float = 1.12,
+        mode: str = "trio",
+        instruct_format: bool = True,
+    ) -> dict[str, Any]:
         prompt = prompt.strip()
         if not prompt:
             raise ValueError("Prompt vide.")
-        max_new_tokens = max(8, min(140, int(max_new_tokens)))
+        max_new_tokens = max(8, min(200, int(max_new_tokens)))
         temperature = max(0.05, min(1.5, float(temperature)))
         top_k = max(1, min(100, int(top_k)))
+        rep_penalty = max(1.0, min(1.6, float(rep_penalty)))
+        include_s = mode == "all"
+
+        effective_prompt = f"### User:\n{prompt}\n\n### Assistant:\n" if instruct_format else prompt
 
         with self.lock:
-            self._ensure_text_models()
-            prompt_ids = self.enc.encode_ordinary(prompt)[:384]
+            self._ensure_text_models(include_palier_s=include_s)
+            prompt_ids = self.enc.encode_ordinary(effective_prompt)[:512]
             x = torch.tensor([prompt_ids], dtype=torch.long, device=self.device)
             outputs: list[dict[str, Any]] = []
             prompt_routing: list[dict[str, Any]] = []
+            routing_model_name = ""
 
-            for name, (model, cfg) in self.text_models.items():
+            if mode == "sft_only":
+                selected_items = [(k, v) for k, v in self.text_models.items() if "Full SFT" in k]
+            elif mode == "base_only":
+                selected_items = [(k, v) for k, v in self.text_models.items() if "Base" in k]
+            elif mode == "trio":
+                selected_items = [(k, v) for k, v in self.text_models.items() if k.startswith("Palier L ")]
+            else:
+                selected_items = list(self.text_models.items())
+            if not selected_items:
+                selected_items = list(self.text_models.items())
+
+            for name, (model, cfg) in selected_items:
                 torch.manual_seed(42)
                 t0 = time.perf_counter()
-                with torch.amp.autocast(device_type=self.device.type, dtype=torch.bfloat16, enabled=self.device.type == "cuda"):
-                    gen = model.generate(x, max_new_tokens=max_new_tokens, temperature=temperature, top_k=top_k)
-                    # Extract live MoD depth on prompt tokens for S4
-                    if hasattr(model, "mod_routers") and len(prompt_ids) >= 4:
-                        t_p = x.shape[1]
-                        x_in = model.tok_emb(x)
-                        cos_f, sin_f = model.rope(t_p, x_in.dtype)
-                        h = model.prelude(x_in, cos_f, sin_f)
-                        for b_i, blk in enumerate(model.core):
-                            h = blk(h, cos_f, sin_f, adaln=model.loop_mod[0, b_i].to(h.dtype))
-                        mem0, _ = model.pkm(h)
-                        h = h + mem0
-                        r1 = model.mod_routers[0](h).squeeze(-1)
-                        k1 = max(1, t_p // 2)
-                        _, idx1 = torch.topk(r1, k=k1, dim=1, sorted=False)
-                        idx1, _ = torch.sort(idx1, dim=1)
-                        in_l2 = set(idx1[0].cpu().tolist())
-                        sel_w1 = torch.sigmoid(torch.gather(r1, 1, idx1)).unsqueeze(-1).to(h.dtype)
-                        idx_e1 = idx1.unsqueeze(-1).expand(-1, -1, model.cfg.d_model)
-                        h_s1 = torch.gather(h, 1, idx_e1)
-                        x_s1 = torch.gather(x_in, 1, idx_e1)
-                        cos1 = cos_f[0, 0][idx1].unsqueeze(1)
-                        sin1 = sin_f[0, 0][idx1].unsqueeze(1)
-                        hw1 = h_s1 + model.input_gates[1].to(h.dtype) * x_s1 + model.step_emb.weight[1].to(h.dtype)
-                        for b_i, blk in enumerate(model.core):
-                            hw1 = blk(hw1, cos1, sin1, adaln=model.loop_mod[1, b_i].to(h.dtype))
-                        m1, _ = model.pkm(hw1)
-                        hw1 = hw1 + m1
-                        h = h.scatter_add(1, idx_e1, sel_w1 * (hw1 - h_s1))
-                        r2 = model.mod_routers[1](h).squeeze(-1)
-                        k2 = max(1, t_p // 4)
-                        _, idx2 = torch.topk(r2, k=k2, dim=1, sorted=False)
-                        in_l3 = set(idx2[0].cpu().tolist())
-                        for pos, tid in enumerate(prompt_ids):
-                            depth = 1 + (1 if pos in in_l2 else 0) + (1 if pos in in_l3 else 0)
-                            prompt_routing.append({"tok": self.enc.decode([tid]), "depth": depth})
+                new_ids = self._generate_tokens(
+                    model, x, max_new_tokens, temperature, top_k, rep_penalty, stop_on_eot=instruct_format
+                )
+                if not prompt_routing and hasattr(model, "ram_blocks") and hasattr(model, "mod_routers") and len(prompt_ids) >= 4:
+                    with torch.amp.autocast(device_type=self.device.type, dtype=torch.bfloat16, enabled=self.device.type == "cuda"):
+                        prompt_routing = self._extract_ram_cpu_prompt_routing(model, x, prompt_ids)
+                    routing_model_name = name
 
                 ms = (time.perf_counter() - t0) * 1000.0
-                new_ids = gen[0, len(prompt_ids) :].tolist()
                 outputs.append({
                     "name": name,
                     "arch": cfg.model.arch,
@@ -437,7 +575,14 @@ class PlaygroundEngine:
                     "tok_per_sec": round(len(new_ids) / max(1e-3, ms / 1000.0), 1),
                 })
 
-        return {"prompt": prompt, "outputs": outputs, "prompt_routing": prompt_routing}
+        return {
+            "prompt": "" if instruct_format else prompt,
+            "raw_prompt": prompt,
+            "instruct_format": instruct_format,
+            "outputs": outputs,
+            "prompt_routing": prompt_routing,
+            "routing_model": routing_model_name,
+        }
 
 
 def make_handler(engine: PlaygroundEngine):
@@ -503,11 +648,17 @@ def make_handler(engine: PlaygroundEngine):
                 elif path == "/api/chat/generate":
                     res = engine.run_chat(
                         prompt=str(body.get("prompt", "")),
-                        max_new_tokens=int(body.get("max_new_tokens", 60)),
-                        temperature=float(body.get("temperature", 0.7)),
+                        max_new_tokens=int(body.get("max_new_tokens", 80)),
+                        temperature=float(body.get("temperature", 0.6)),
                         top_k=int(body.get("top_k", 40)),
+                        rep_penalty=float(body.get("rep_penalty", 1.12)),
+                        mode=str(body.get("mode", "trio")),
+                        instruct_format=bool(body.get("instruct_format", True)),
                     )
                     self._send_json(res)
+                elif path == "/api/chat/reload":
+                    info = engine.reload_palier_l()
+                    self._send_json(info)
                 else:
                     self._send_json({"error": "Endpoint inconnu"}, status=404)
             except Exception as exc:
@@ -520,9 +671,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="rsilab Interactive Playground & Chatbot Server")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8767)
+    parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     args = parser.parse_args()
 
-    engine = PlaygroundEngine()
+    engine = PlaygroundEngine(device_pref=args.device)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
     console.print(f"[bold green]rsilab Playground live at http://localhost:{args.port}/[/bold green]")
     try:

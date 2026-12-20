@@ -26,9 +26,9 @@ def _fused_ce_inplace_kernel(
     logits_ptr,
     targets_ptr,
     loss_ptr,
+    inv_valid_ptr,
     n_cols,
     stride_row,
-    inv_valid,
     ignore_index: tl.constexpr,
     BLOCK_SIZE: tl.constexpr,
 ):
@@ -44,6 +44,8 @@ def _fused_ce_inplace_kernel(
             mask = cols < n_cols
             tl.store(row_ptr + cols, 0.0, mask=mask)
         return
+
+    inv_valid = tl.load(inv_valid_ptr).to(tl.float32)
 
     # Pass 1: online max & sum-exp across vocab
     m_i = -float("inf")
@@ -77,20 +79,25 @@ def _fused_linear_ce_impl(
     targets: torch.Tensor,
     chunk_tokens: int,
     ignore_index: int,
+    use_bf16: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Compute (loss, grad_hidden, grad_weight) in a single chunked pass."""
+    """Compute (loss, grad_hidden, grad_weight) in a single chunked BF16 Tensor-Core pass."""
     orig_shape = hidden.shape
+    orig_h_dtype = hidden.dtype
+    orig_w_dtype = weight.dtype
     d = orig_shape[-1]
-    h_flat = hidden.reshape(-1, d).contiguous()
+
+    work_dtype = torch.bfloat16 if (use_bf16 and hidden.is_cuda) else orig_h_dtype
+    h_flat = hidden.to(work_dtype).reshape(-1, d).contiguous()
+    w_work = weight.to(work_dtype).contiguous()
     t_flat = targets.reshape(-1).contiguous()
     n_tok = h_flat.size(0)
-    n_vocab = weight.size(0)
+    n_vocab = w_work.size(0)
 
-    valid = (t_flat != ignore_index).sum()
-    valid_f = valid.float().clamp_min(1.0)
-    inv_valid = 1.0 / float(valid_f.item())
+    valid_f = (t_flat != ignore_index).sum().float().clamp_min(1.0)
+    inv_valid_t = 1.0 / valid_f  # stays 100% on GPU (zero host-device sync!)
 
-    grad_h = torch.empty_like(h_flat)
+    grad_h = torch.empty((n_tok, d), device=hidden.device, dtype=orig_h_dtype)
     grad_w = torch.zeros(weight.shape, device=weight.device, dtype=torch.float32)
     total_loss = torch.zeros((), device=hidden.device, dtype=torch.float32)
 
@@ -99,12 +106,12 @@ def _fused_linear_ce_impl(
 
     for start in range(0, n_tok, chunk_tokens):
         end = min(start + chunk_tokens, n_tok)
-        hc = h_flat[start:end]  # (C, D)
+        hc = h_flat[start:end]  # (C, D) in work_dtype (BF16 on CUDA autocast!)
         tc = t_flat[start:end]  # (C,)
         c_rows = end - start
 
         # Tensor-core BF16 projection: (C, V)
-        logits_c = F.linear(hc, weight).contiguous()
+        logits_c = F.linear(hc, w_work).contiguous()
 
         if use_triton:
             row_losses = torch.empty((c_rows,), device=hidden.device, dtype=torch.float32)
@@ -112,9 +119,9 @@ def _fused_linear_ce_impl(
                 logits_c,
                 tc,
                 row_losses,
+                inv_valid_t,
                 n_vocab,
                 logits_c.stride(0),
-                inv_valid,
                 ignore_index=ignore_index,
                 BLOCK_SIZE=block_size,
                 num_warps=8,
@@ -133,14 +140,14 @@ def _fused_linear_ce_impl(
             if valid_mask.any():
                 probs[valid_mask, tc[valid_mask]] -= 1.0
             probs[~valid_mask] = 0.0
-            d_logits = (probs * inv_valid).to(hc.dtype)
+            d_logits = (probs * inv_valid_t).to(work_dtype)
 
-        # Immediately compute chunk gradients while d_logits is hot in L2!
-        grad_h[start:end] = torch.matmul(d_logits, weight)
+        # Immediately compute chunk gradients on BF16 Tensor Cores while d_logits is hot in L2!
+        grad_h[start:end] = torch.matmul(d_logits, w_work).to(orig_h_dtype)
         grad_w.add_(torch.matmul(d_logits.transpose(0, 1), hc).float())
 
     loss = total_loss / valid_f
-    return loss, grad_h.view(orig_shape), grad_w.to(weight.dtype)
+    return loss, grad_h.view(orig_shape), grad_w.to(orig_w_dtype)
 
 
 class _FusedLinearCE(torch.autograd.Function):
@@ -152,6 +159,7 @@ class _FusedLinearCE(torch.autograd.Function):
         targets: torch.Tensor,
         chunk_tokens: int,
         ignore_index: int,
+        use_bf16: bool,
     ) -> torch.Tensor:
         if not (hidden.requires_grad or weight.requires_grad):
             # Inference / no-grad path: compute loss only without storing grads
@@ -168,7 +176,7 @@ class _FusedLinearCE(torch.autograd.Function):
             return tot / valid
 
         loss, grad_h, grad_w = _fused_linear_ce_impl(
-            hidden, weight, targets, chunk_tokens, ignore_index
+            hidden, weight, targets, chunk_tokens, ignore_index, use_bf16=use_bf16
         )
         ctx.save_for_backward(grad_h, grad_w)
         return loss
@@ -177,7 +185,7 @@ class _FusedLinearCE(torch.autograd.Function):
     def backward(ctx, grad_out: torch.Tensor):
         grad_h, grad_w = ctx.saved_tensors
         scale = grad_out.to(grad_h.dtype)
-        return grad_h * scale, grad_w * scale, None, None, None
+        return grad_h * scale, grad_w * scale, None, None, None, None
 
 
 @torch.library.custom_op("rsilab::fused_linear_ce", mutates_args=())
@@ -187,8 +195,11 @@ def _fused_linear_ce_op(
     targets: torch.Tensor,
     chunk_tokens: int,
     ignore_index: int,
+    use_bf16: bool,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    return _fused_linear_ce_impl(hidden, weight, targets, chunk_tokens, ignore_index)
+    return _fused_linear_ce_impl(
+        hidden, weight, targets, chunk_tokens, ignore_index, use_bf16=use_bf16
+    )
 
 
 @_fused_linear_ce_op.register_fake
@@ -198,11 +209,12 @@ def _fused_linear_ce_fake(
     targets: torch.Tensor,
     chunk_tokens: int,
     ignore_index: int,
+    use_bf16: bool,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     return (
         torch.empty((), device=hidden.device, dtype=torch.float32),
-        torch.empty_like(hidden),
-        torch.empty_like(weight),
+        torch.empty(hidden.shape, device=hidden.device, dtype=hidden.dtype),
+        torch.empty(weight.shape, device=weight.device, dtype=weight.dtype),
     )
 
 
@@ -214,7 +226,7 @@ def _fused_ce_setup_ctx(ctx, inputs, output) -> None:
 def _fused_ce_bwd(ctx, grad_loss, _grad_h_unused, _grad_w_unused):
     grad_h, grad_w = ctx.saved_tensors
     scale = grad_loss.to(grad_h.dtype)
-    return grad_h * scale, grad_w * scale, None, None, None
+    return grad_h * scale, grad_w * scale, None, None, None, None
 
 
 _fused_linear_ce_op.register_autograd(_fused_ce_bwd, setup_context=_fused_ce_setup_ctx)
@@ -227,8 +239,22 @@ def chunked_linear_cross_entropy(
     chunk_tokens: int = 2048,
     ignore_index: int = -100,
 ) -> torch.Tensor:
-    """Single-pass fused Triton Linear Cross-Entropy (torch.compile compatible, zero recompute)."""
+    """Single-pass fused Triton Linear Cross-Entropy (torch.compile compatible, BF16 Tensor Cores)."""
+    use_bf16 = bool(
+        hidden.is_cuda
+        and (
+            hidden.dtype == torch.bfloat16
+            or (
+                torch.is_autocast_enabled("cuda")
+                and torch.get_autocast_dtype("cuda") == torch.bfloat16
+            )
+        )
+    )
     if torch.compiler.is_compiling() or hidden.requires_grad or lm_head_weight.requires_grad:
-        loss, _, _ = _fused_linear_ce_op(hidden, lm_head_weight, targets, chunk_tokens, ignore_index)
+        loss, _, _ = _fused_linear_ce_op(
+            hidden, lm_head_weight, targets, chunk_tokens, ignore_index, use_bf16
+        )
         return loss
-    return _FusedLinearCE.apply(hidden, lm_head_weight, targets, chunk_tokens, ignore_index)
+    return _FusedLinearCE.apply(
+        hidden, lm_head_weight, targets, chunk_tokens, ignore_index, use_bf16
+    )

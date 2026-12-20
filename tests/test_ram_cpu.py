@@ -38,15 +38,51 @@ def _naive_gated_delta(
 def test_exact_wy_matches_naive_recurrence(beta_scale: float) -> None:
     torch.manual_seed(0)
     b, t, h, d = 2, 130, 3, 32  # non-multiple of chunk_size=64 to test padding too
-    q = F.normalize(torch.randn(b, t, h, d), p=2, dim=-1)
-    k = F.normalize(torch.randn(b, t, h, d), p=2, dim=-1)
-    v = torch.randn(b, t, h, d)
-    alpha = torch.sigmoid(torch.randn(b, t, h) + 2.0)
-    beta = beta_scale * torch.sigmoid(torch.randn(b, t, h))
+    q0 = F.normalize(torch.randn(b, t, h, d), p=2, dim=-1)
+    k0 = F.normalize(torch.randn(b, t, h, d), p=2, dim=-1)
+    v0 = torch.randn(b, t, h, d) * 0.5
+    a0 = torch.sigmoid(torch.randn(b, t, h) + 2.0)
+    b0 = beta_scale * torch.sigmoid(torch.randn(b, t, h))
+    grad_out = torch.randn(b, t, h, d)
 
-    ref = _naive_gated_delta(q, k, v, alpha, beta)
-    got = exact_wy_gated_delta_rule(q, k, v, alpha, beta, chunk_size=64)
+    qr, kr, vr, ar, br = [x.clone().detach().requires_grad_(True) for x in (q0, k0, v0, a0, b0)]
+    ref = _naive_gated_delta(qr, kr, vr, ar, br)
+    ref.backward(grad_out)
+
+    qt, kt, vt, at, bt = [x.clone().detach().requires_grad_(True) for x in (q0, k0, v0, a0, b0)]
+    got = exact_wy_gated_delta_rule(qt, kt, vt, at, bt, chunk_size=64)
+    got.backward(grad_out)
+
     assert torch.allclose(got, ref, atol=1e-4, rtol=1e-4)
+    for g_got, g_ref in [(qt.grad, qr.grad), (kt.grad, kr.grad), (vt.grad, vr.grad), (at.grad, ar.grad), (bt.grad, br.grad)]:
+        assert g_got is not None and g_ref is not None
+        assert torch.allclose(g_got, g_ref, atol=2e-3, rtol=2e-3)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required for Triton Exact-WY test")
+@pytest.mark.parametrize("beta_scale", [1.0, 2.0])
+def test_exact_wy_triton_cuda_fwd_bwd_matches_naive(beta_scale: float) -> None:
+    torch.manual_seed(1)
+    b, t, h, d = 2, 192, 4, 64
+    q0 = F.normalize(torch.randn(b, t, h, d, device="cuda"), p=2, dim=-1)
+    k0 = F.normalize(torch.randn(b, t, h, d, device="cuda"), p=2, dim=-1)
+    v0 = torch.randn(b, t, h, d, device="cuda") * 0.5
+    a0 = torch.sigmoid(torch.randn(b, t, h, device="cuda") + 2.0)
+    b0 = beta_scale * torch.sigmoid(torch.randn(b, t, h, device="cuda"))
+    grad_out = torch.randn(b, t, h, d, device="cuda")
+
+    qr, kr, vr, ar, br = [x.clone().detach().requires_grad_(True) for x in (q0, k0, v0, a0, b0)]
+    ref = _naive_gated_delta(qr, kr, vr, ar, br)
+    ref.backward(grad_out)
+
+    qt, kt, vt, at, bt = [x.clone().detach().requires_grad_(True) for x in (q0, k0, v0, a0, b0)]
+    got = exact_wy_gated_delta_rule(qt, kt, vt, at, bt, chunk_size=64)
+    got.backward(grad_out)
+
+    assert (got - ref).abs().max().item() < 2e-3
+    for g_got, g_ref in [(qt.grad, qr.grad), (kt.grad, kr.grad), (vt.grad, vr.grad), (at.grad, ar.grad), (bt.grad, br.grad)]:
+        assert g_got is not None and g_ref is not None
+        assert (g_got - g_ref).abs().max().item() < 1e-2
 
 
 @pytest.mark.parametrize("use_pkm,use_lora", [(False, False), (True, True)])

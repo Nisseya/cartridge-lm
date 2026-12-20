@@ -1,0 +1,69 @@
+# Stage 2 WSD Decay for Flagship 1.0B Micro-Qwen4 RAM-CPU on `stage2_annealing` (1.50B high-density reasoning/blogs/diffs)
+# Launch after Stage 1 foundation plateau using `--init-from` (or `--resume-from` + updated config):
+#   .venv/bin/python scripts/train.py --config configs/ladder/XL_1b_ram_cpu_kernel5b_decay.yaml
+
+model:
+  arch: micro_qwen4_ram_cpu
+  vocab_size: 49152
+  n_layer: 20
+  n_head: 32
+  n_kv_head: 8
+  d_model: 2048
+  d_ff: 5632
+  max_seq_len: 2048
+  dropout: 0.0
+  rope_theta: 100000.0
+  tie_embeddings: true
+  qk_norm: true
+  extra:
+    ram_layers: 15
+    num_loops: 3
+    capacity_schedule: [1.0, 0.5, 0.25]
+    use_pkm: true
+    pkm_n_keys: 256
+    pkm_k_dim: 128
+    d_mem: 512
+    pkm_heads: 4
+    pkm_top_k: 32
+    use_lora_relay: true
+    lora_rank: 16
+    mtp_weight: 0.0
+    use_chunked_ce: true
+    gradient_checkpointing: true
+
+data:
+  source: memmap
+  data_dir: data/kernel-ds-5b-smollm2
+  seq_len: 2048
+  num_workers: 4
+  synthetic_kwargs:
+    train_subdir: stage2_annealing
+    val_file: val_stage2.bin
+
+train:
+  run_name: flagship_1b_ram_cpu_smollm2_stage2_decay
+  output_dir: runs/flagship_1b
+  seed: 2027
+  max_steps: 12000          # 12k x 131,072 = 1.57B tokens (full stage2_annealing decay!)
+  batch_size: 2
+  grad_accum_steps: 32
+  optimizer: muon_bf16_sr
+  lr: 4.0e-4
+  muon_lr: 2.0e-3
+  muon_momentum: 0.95
+  lr_schedule: wsd
+  wsd_decay_frac: 0.95      # Smooth cosine annealing all the way down to min_lr_ratio=0.05
+  min_lr_ratio: 0.05
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  warmup_steps: 100
+  eval_interval: 250
+  eval_batches: 24
+  log_interval: 10
+  save_interval: 500
+  precision: bf16
+  compile_model: true
+  device: cuda
+  use_tensorboard: false

@@ -19,7 +19,11 @@ from torch.utils.data import DataLoader, DistributedSampler
 
 from rsilab.config import ExperimentConfig
 from rsilab.data import IGNORE_INDEX, build_dataloaders
-from rsilab.engine.muon import MuonWithAuxAdam, partition_muon_params
+from rsilab.engine.muon import (
+    MuonWithAuxAdam,
+    cast_muon_params_to_bf16,
+    partition_muon_params,
+)
 from rsilab.models import BaseLM, build_model
 from rsilab.utils import (
     JsonlLogger,
@@ -40,8 +44,9 @@ def _infinite_batches(loader: DataLoader):
 
 
 def build_optimizer(model: nn.Module, cfg: ExperimentConfig, is_cuda: bool) -> torch.optim.Optimizer:
-    """Build either AdamW or Hybrid Muon + AdamW optimizer."""
-    if cfg.train.optimizer.lower() == "muon":
+    """Build AdamW, Muon+AdamW, or BF16+Stochastic-Rounding Muon+FP32-AdamW (`muon_bf16_sr`)."""
+    opt_name = cfg.train.optimizer.lower()
+    if opt_name in ("muon", "muon_bf16_sr"):
         muon_lr = cfg.train.muon_lr if cfg.train.muon_lr is not None else 2.0 * cfg.train.lr
         groups = partition_muon_params(
             model,
@@ -50,6 +55,7 @@ def build_optimizer(model: nn.Module, cfg: ExperimentConfig, is_cuda: bool) -> t
             weight_decay=cfg.train.weight_decay,
             muon_momentum=cfg.train.muon_momentum,
             betas=(cfg.train.beta1, cfg.train.beta2),
+            stochastic_rounding=(opt_name == "muon_bf16_sr"),
         )
         return MuonWithAuxAdam(groups)
 
@@ -91,6 +97,8 @@ def get_lr(step: int, cfg: ExperimentConfig) -> float:
         return min_lr
 
     if cfg.train.lr_schedule.lower() == "wsd":
+        if cfg.train.wsd_decay_frac <= 0.0:
+            return max_lr
         decay_steps = max(1, int(round(total * cfg.train.wsd_decay_frac)))
         decay_start = max(warmup, total - decay_steps)
         if step < decay_start:
@@ -269,6 +277,14 @@ def train(cfg: ExperimentConfig) -> dict[str, Any]:
                 f"[bold magenta]Initialized weights from:[/bold magenta] {init_path} "
                 f"(fresh optimizer={cfg.train.optimizer}, schedule={cfg.train.lr_schedule}, "
                 f"missing={len(missing)}, unexpected={len(unexpected)})"
+            )
+
+    if cfg.train.optimizer.lower() == "muon_bf16_sr":
+        bf16_n, fp32_n = cast_muon_params_to_bf16(model)
+        if is_master:
+            console.print(
+                f"[bold cyan]BF16+Stochastic-Rounding Muon enabled:[/bold cyan] "
+                f"BF16 hidden matrices={bf16_n/1e6:.1f}M | FP32 aux (emb/PKM/norm)={fp32_n/1e6:.1f}M"
             )
 
     if cfg.train.compile_model:
@@ -514,6 +530,7 @@ def _save_checkpoint(
     metrics: dict[str, float],
 ) -> None:
     raw_model = _unwrap_model(model)
+    tmp_path = path.with_suffix(".pt.tmp")
     torch.save(
         {
             "step": step,
@@ -522,5 +539,6 @@ def _save_checkpoint(
             "config": cfg.to_dict(),
             "metrics": metrics,
         },
-        path,
+        tmp_path,
     )
+    os.replace(tmp_path, path)

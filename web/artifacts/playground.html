@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>rsilab — Banc d’essai interactif (Code Python &amp; Texte)</title>
+  <title>rsilab — Playground Live (203M RAM-CPU · Code &amp; Texte)</title>
   <link rel="stylesheet" href="/shared.css" />
   <style>
-    .pg-wrap { max-width: 1120px; margin: 0 auto; padding: 28px 24px 64px; }
-    .pg-header { border-bottom: 1px solid var(--rule); padding-bottom: 18px; margin-bottom: 24px; }
-    .pg-header h1 { font-family: var(--serif); font-size: 1.9rem; margin: 4px 0 8px; letter-spacing: -0.02em; }
-    .pg-header p { margin: 0; color: var(--ink-2); max-width: 78ch; font-size: 0.96rem; }
+    .pg-wrap { max-width: 1180px; margin: 0 auto; padding: 26px 24px 72px; }
+    .pg-header { border-bottom: 1px solid var(--rule); padding-bottom: 16px; margin-bottom: 20px; }
+    .pg-header h1 { font-family: var(--serif); font-size: 1.85rem; margin: 4px 0 6px; letter-spacing: -0.02em; }
+    .pg-header p { margin: 0; color: var(--ink-2); max-width: 82ch; font-size: 0.94rem; }
     .kicker { font-family: var(--mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--accent); font-weight: 600; }
 
-    /* Editorial tabs */
-    .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--rule); margin-bottom: 22px; }
+    /* Tabs */
+    .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--rule); margin-bottom: 20px; }
     .tab-btn {
       background: transparent; border: none; border-bottom: 2px solid transparent;
       padding: 10px 16px; cursor: pointer; font-family: var(--sans); font-size: 0.9rem;
@@ -24,33 +24,46 @@
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
 
-    /* Two-column editorial workspace */
-    .grid-py { display: grid; grid-template-columns: minmax(310px, 0.95fr) minmax(380px, 1.35fr); gap: 24px; align-items: start; }
-    @media (max-width: 880px) { .grid-py { grid-template-columns: 1fr; } }
-
+    /* Panels */
     .panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 18px 20px; }
-    .panel h2 { font-family: var(--serif); font-size: 1.12rem; margin: 0 0 10px; }
-    .panel-note { font-size: 0.82rem; color: var(--muted); margin: 0 0 12px; line-height: 1.5; }
+    .panel h2 { font-family: var(--serif); font-size: 1.12rem; margin: 0 0 8px; }
+    .panel-note { font-size: 0.83rem; color: var(--muted); margin: 0 0 12px; line-height: 1.5; }
 
     .toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
     .btn {
-      font-family: var(--mono); font-size: 0.75rem; padding: 6px 11px; border-radius: 4px;
+      font-family: var(--mono); font-size: 0.74rem; padding: 6px 10px; border-radius: 4px;
       border: 1px solid var(--rule-strong); background: var(--paper); color: var(--ink);
       cursor: pointer; transition: background 0.12s, border-color 0.12s;
     }
     .btn:hover { background: var(--inset); border-color: var(--ink-2); }
     .btn-primary {
       background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;
+      padding: 7px 16px;
     }
     .btn-primary:hover { filter: brightness(1.06); background: var(--accent); border-color: var(--accent); }
     .btn:disabled { opacity: 0.55; cursor: wait; }
 
     textarea.code-input {
-      width: 100%; min-height: 330px; font-family: var(--mono); font-size: 0.83rem; line-height: 1.55;
-      padding: 12px 14px; border: 1px solid var(--rule-strong); border-radius: 4px;
+      width: 100%; min-height: 82px; font-family: var(--mono); font-size: 0.86rem; line-height: 1.55;
+      padding: 12px 14px; border: 1px solid var(--rule-strong); border-radius: 5px;
       background: var(--paper); color: var(--ink); resize: vertical; tab-size: 2;
     }
     textarea.code-input:focus { outline: none; border-color: var(--slate); }
+
+    /* Clean single-bar controls */
+    .controls-bar {
+      display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center;
+      margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--rule);
+      font-family: var(--mono); font-size: 0.75rem; color: var(--ink-2);
+    }
+    .ctrl-group { display: inline-flex; align-items: center; gap: 6px; }
+    .ctrl-input, .ctrl-select {
+      font-family: var(--mono); font-size: 0.75rem; padding: 5px 7px;
+      border: 1px solid var(--rule-strong); border-radius: 4px;
+      background: var(--paper); color: var(--ink);
+    }
+    .ctrl-input { width: 60px; text-align: right; }
+    .controls-spacer { flex: 1 1 auto; }
 
     .error-box {
       margin-top: 10px; padding: 10px 12px; border-left: 3px solid var(--accent);
@@ -58,54 +71,123 @@
       display: none;
     }
 
-    /* Score strip */
-    .score-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
-    @media (max-width: 620px) { .score-strip { grid-template-columns: 1fr; } }
-    .score-box {
-      border: 1px solid var(--rule); border-radius: 5px; padding: 11px 13px; background: var(--paper);
-    }
-    .score-box.winner { border-color: var(--forest); background: var(--forest-tint); }
-    .score-name { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .score-val { font-family: var(--serif); font-size: 1.45rem; font-weight: 700; margin: 2px 0; color: var(--ink); }
-    .score-meta { font-family: var(--mono); font-size: 0.72rem; color: var(--ink-2); }
-
-    /* Execution trace table */
-    .trace-scroll { max-height: 360px; overflow: auto; border: 1px solid var(--rule); border-radius: 4px; }
-    table.trace-tbl { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.76rem; }
-    table.trace-tbl th {
-      position: sticky; top: 0; background: var(--inset); text-align: left;
-      padding: 7px 9px; border-bottom: 1px solid var(--rule-strong); color: var(--ink-2); font-weight: 600;
-    }
-    table.trace-tbl td { padding: 5px 9px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
-    table.trace-tbl tr.final-row { background: var(--slate-tint); font-weight: 600; }
-    .ok { color: var(--forest); font-weight: 600; }
-    .bad { color: var(--accent); font-weight: 600; text-decoration: line-through; }
-
     /* Cross-MoD Router Heatmap */
-    .heatmap-box {
-      margin-top: 16px; border-top: 1px solid var(--rule); padding-top: 14px;
+    .heatmap-details {
+      margin-top: 14px; border-top: 1px solid var(--rule); padding-top: 10px;
     }
-    .legend { display: flex; gap: 14px; flex-wrap: wrap; font-family: var(--mono); font-size: 0.72rem; color: var(--muted); margin-bottom: 10px; }
-    .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
-    .tok-stream { display: flex; flex-wrap: wrap; gap: 3px; font-family: var(--mono); font-size: 0.75rem; line-height: 1.4; }
+    .heatmap-details summary {
+      cursor: pointer; font-family: var(--mono); font-size: 0.75rem; color: var(--ink-2);
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap; list-style: none;
+    }
+    .heatmap-details summary::-webkit-details-marker { display: none; }
+    .legend { display: inline-flex; gap: 12px; flex-wrap: wrap; font-family: var(--mono); font-size: 0.71rem; color: var(--muted); }
+    .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+    .tok-stream { display: flex; flex-wrap: wrap; gap: 3px; font-family: var(--mono); font-size: 0.74rem; line-height: 1.35; margin-top: 10px; }
     .tok {
       padding: 2px 5px; border-radius: 3px; border: 1px solid transparent; white-space: pre;
     }
     .tok.d1 { background: var(--inset); color: var(--muted); }
-    .tok.d2 { background: var(--ochre-tint); border-color: color-mix(in srgb, var(--ochre) 35%, transparent); color: var(--ink); }
+    .tok.d2 { background: var(--ochre-tint); border-color: color-mix(in srgb, var(--ochre) 40%, transparent); color: var(--ink); }
     .tok.d3 { background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); font-weight: 600; }
 
-    /* Chat tab */
-    .chat-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 10px; font-family: var(--mono); font-size: 0.76rem; color: var(--ink-2); }
-    .chat-controls input[type="number"], .chat-controls input[type="range"] { vertical-align: middle; }
-    .chat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 18px; }
-    @media (max-width: 820px) { .chat-grid { grid-template-columns: 1fr; } }
-    .chat-card { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 15px 17px; }
-    .chat-card-head { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--rule); padding-bottom: 7px; margin-bottom: 10px; }
-    .chat-card-title { font-family: var(--mono); font-size: 0.78rem; font-weight: 600; color: var(--slate); }
-    .chat-card-stat { font-family: var(--mono); font-size: 0.71rem; color: var(--muted); }
-    .chat-body { font-family: var(--serif); font-size: 0.97rem; line-height: 1.6; color: var(--ink); }
-    .chat-prompt-echo { color: var(--muted); }
+    /* Rendered Output Cards (Wide & Legible!) */
+    .chat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(480px, 1fr));
+      gap: 18px;
+      margin-top: 20px;
+    }
+    .chat-grid.single { grid-template-columns: 1fr; }
+    @media (max-width: 600px) { .chat-grid { grid-template-columns: 1fr; } }
+
+    .chat-card {
+      background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+      overflow: hidden; display: flex; flex-direction: column;
+    }
+    .chat-card-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 11px 16px; background: var(--inset); border-bottom: 1px solid var(--rule);
+    }
+    .chat-card-title { font-family: var(--mono); font-size: 0.78rem; font-weight: 600; color: var(--ink); }
+    .chat-card-badge {
+      font-family: var(--mono); font-size: 0.69rem; padding: 2px 7px; border-radius: 3px;
+      background: var(--surface); border: 1px solid var(--rule-strong); color: var(--muted);
+    }
+    .chat-card-body {
+      padding: 16px 18px; font-family: var(--serif); font-size: 0.98rem; line-height: 1.65; color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+    .chat-card-body p { margin: 0 0 11px; }
+    .chat-card-body p:last-child { margin-bottom: 0; }
+    .chat-card-body h3, .chat-card-body h4 {
+      font-family: var(--sans); font-size: 0.95rem; font-weight: 650; margin: 14px 0 6px; color: var(--ink);
+    }
+    .chat-card-body ul { margin: 6px 0 12px; padding-left: 20px; }
+    .chat-card-body li { margin: 3px 0; }
+    .chat-card-body code.inline-code {
+      font-family: var(--mono); font-size: 0.82em; padding: 1px 5px; border-radius: 3px;
+      background: var(--inset); border: 1px solid var(--rule); color: var(--slate);
+    }
+    .prompt-prefix {
+      font-family: var(--mono); font-size: 0.78rem; color: var(--muted);
+      padding: 8px 12px; margin-bottom: 12px; border-left: 2px solid var(--rule-strong);
+      background: var(--paper); white-space: pre-wrap;
+    }
+
+    /* Syntax-highlighted Editorial Code Block */
+    .code-card {
+      margin: 10px 0 12px; border: 1px solid var(--rule-strong); border-radius: 5px;
+      overflow: hidden; background: var(--paper);
+    }
+    .code-card:last-child { margin-bottom: 0; }
+    .code-card-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 5px 11px; background: var(--inset); border-bottom: 1px solid var(--rule);
+      font-family: var(--mono); font-size: 0.7rem; color: var(--muted);
+    }
+    .copy-btn {
+      font-family: var(--mono); font-size: 0.68rem; padding: 2px 8px; border-radius: 3px;
+      border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink-2);
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--ink); color: var(--ink); }
+    pre.code-pre {
+      margin: 0; padding: 12px 14px; overflow-x: auto;
+      font-family: var(--mono); font-size: 0.83rem; line-height: 1.58;
+      tab-size: 4; color: var(--ink);
+    }
+    .code-line { display: flex; gap: 12px; }
+    .code-ln {
+      user-select: none; min-width: 24px; text-align: right; color: var(--muted); opacity: 0.55;
+      font-size: 0.75rem; padding-top: 1px;
+    }
+    .code-txt { white-space: pre; flex: 1; }
+
+    /* Python syntax token colors (paper-and-ink harmonious in light & dark) */
+    .sy-kw { color: var(--accent); font-weight: 600; }
+    .sy-bi { color: var(--slate); font-weight: 500; }
+    .sy-str { color: var(--forest); }
+    .sy-num { color: var(--ochre); }
+    .sy-cmt { color: var(--muted); font-style: italic; }
+    .sy-fn { color: var(--slate); font-weight: 600; }
+
+    /* Tab 2: Mini-Python Executor */
+    .grid-py { display: grid; grid-template-columns: minmax(310px, 0.95fr) minmax(380px, 1.35fr); gap: 24px; align-items: start; }
+    @media (max-width: 880px) { .grid-py { grid-template-columns: 1fr; } }
+    .score-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+    @media (max-width: 620px) { .score-strip { grid-template-columns: 1fr; } }
+    .score-box { border: 1px solid var(--rule); border-radius: 5px; padding: 11px 13px; background: var(--paper); }
+    .score-box.winner { border-color: var(--forest); background: var(--forest-tint); }
+    .score-name { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .score-val { font-family: var(--serif); font-size: 1.45rem; font-weight: 700; margin: 2px 0; color: var(--ink); }
+    .score-meta { font-family: var(--mono); font-size: 0.72rem; color: var(--ink-2); }
+    .trace-scroll { max-height: 360px; overflow: auto; border: 1px solid var(--rule); border-radius: 4px; }
+    table.trace-tbl { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.76rem; }
+    table.trace-tbl th { position: sticky; top: 0; background: var(--inset); text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--rule-strong); color: var(--ink-2); font-weight: 600; }
+    table.trace-tbl td { padding: 5px 9px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+    table.trace-tbl tr.final-row { background: var(--slate-tint); font-weight: 600; }
+    .ok { color: var(--forest); font-weight: 600; }
+    .bad { color: var(--accent); font-weight: 600; text-decoration: line-through; }
   </style>
 </head>
 <body>
@@ -118,7 +200,7 @@
         <a href="http://localhost:8766/artifacts/index.html" target="_blank" rel="noopener">Rapports 7 Pistes</a>
         <a href="http://localhost:8766/artifacts/ladder_anatomy.html" target="_blank" rel="noopener">Anatomie Ladder</a>
       </nav>
-      <button class="theme-toggle" id="themeBtn" type="button">Theme</button>
+      <button class="theme-toggle" id="themeBtn" type="button">Thème</button>
     </div>
   </header>
 
@@ -127,36 +209,89 @@
       <div class="kicker">Démonstrateur expérimental · RTX 5080</div>
       <h1>Tester nos architectures en direct sur du code Python &amp; du texte</h1>
       <p>
-        Compare en temps réel le Transformer classique (<strong>Baseline 8L</strong>), le <strong>Qwen4 Hybride</strong>
-        (Householder Exact-WY DeltaNet + GQA) et notre architecture découplée <strong>RAM-CPU Cross-MoD</strong>
-        (−25% de paramètres), avec visualisation en direct de la profondeur de réflexion par token.
+        Compare en temps réel notre architecture <strong>RAM-CPU Cross-MoD (203M)</strong> en version <strong>Base</strong>,
+        <strong>Cartouche PKM 51 MB (cerveau gelé)</strong> et <strong>Full SFT</strong> — avec rendu Markdown, coloration syntaxique Python et carte thermique du routeur.
       </p>
     </section>
 
     <div class="tabs">
-      <button class="tab-btn active" data-tab="python" type="button">1 · Exécuteur de code Python &amp; Routeur Cross-MoD</button>
-      <button class="tab-btn" data-tab="chat" type="button">2 · Mini-Chatbot / Complétion Texte (Palier S · 700M tok)</button>
+      <button class="tab-btn active" data-tab="chat" type="button">1 · Palier L 203M (Base vs Cartouche PKM vs Full SFT)</button>
+      <button class="tab-btn" data-tab="python" type="button">2 · Exécuteur Mini-Python &amp; Routeur Cross-MoD (OOD 96L)</button>
     </div>
 
-    <!-- TAB 1: PYTHON CODE EXECUTOR -->
-    <section class="tab-panel active" id="tab-python">
+    <!-- TAB 1: PALIER L 203M CHAT / CODE -->
+    <section class="tab-panel active" id="tab-chat">
+      <div class="panel">
+        <h2>Prompt (en anglais — modèle entraîné sur corpus EN + Python)</h2>
+        <div class="toolbar">
+          <button class="btn" type="button" onclick="setInstructPrompt('Explain Python lists simply with a small code example.')">Chat · Python lists</button>
+          <button class="btn" type="button" onclick="setInstructPrompt('Write a Python function `binary_search(arr, target)` that returns the index of target in a sorted list or -1 if not found.')">Code · binary_search</button>
+          <button class="btn" type="button" onclick="setInstructPrompt('Write a Python function `is_prime(n)` that returns True if n is a prime number and False otherwise.')">Code · is_prime</button>
+          <button class="btn" type="button" onclick="setInstructPrompt('Explain simply how DNA replication works in cells.')">Science · ADN</button>
+          <button class="btn" type="button" onclick="setInstructPrompt('What is a hash table and why is lookup O(1) on average?')">CS · Hash table</button>
+          <button class="btn" type="button" onclick="setRawPrompt('The discovery of DNA structure in 1953 revolutionized biology because')">Complétion brute · ADN</button>
+          <button class="btn" id="reloadCkptBtn" type="button" onclick="reloadPalierL()">↻ Recharger</button>
+        </div>
+
+        <textarea class="code-input" id="chatPrompt" spellcheck="false">Explain Python lists simply with a small code example.</textarea>
+
+        <div class="controls-bar">
+          <span class="ctrl-group">
+            <label for="chatMode">Modèles</label>
+            <select id="chatMode" class="ctrl-select">
+              <option value="sft_only" selected>Full SFT 203M seul</option>
+              <option value="trio">Duel 3 voies : SFT vs Cartouche PKM vs Base</option>
+              <option value="base_only">Base 203M seul</option>
+              <option value="all">Tous (Palier L + Palier S 50M)</option>
+            </select>
+          </span>
+          <label class="ctrl-group"><input id="chatInstruct" type="checkbox" checked /> Format Chat</label>
+          <label class="ctrl-group">Tokens <input id="chatTokens" class="ctrl-input" type="number" value="140" min="16" max="200" /></label>
+          <label class="ctrl-group">Temp <input id="chatTemp" class="ctrl-input" type="number" value="0.55" step="0.05" min="0.1" max="1.4" /></label>
+          <label class="ctrl-group">Top-k <input id="chatTopk" class="ctrl-input" type="number" value="40" min="1" max="100" /></label>
+          <label class="ctrl-group">Rep. pen <input id="chatRep" class="ctrl-input" type="number" value="1.12" step="0.02" min="1.0" max="1.5" /></label>
+          <span class="controls-spacer"></span>
+          <span id="reloadStatus" style="color:var(--forest);"></span>
+          <button class="btn btn-primary" id="runChatBtn" type="button" onclick="runChat()">Générer ▶</button>
+        </div>
+
+        <div class="error-box" id="chatErr"></div>
+
+        <details class="heatmap-details" id="chatHeatmapWrap" style="display:none;" open>
+          <summary>
+            <strong id="chatHmLabel">Routeur Cross-MoD sur ton prompt</strong>
+            <span class="legend">
+              <span><i class="swatch" style="background:var(--inset);border:1px solid var(--rule-strong)"></i>1 boucle</span>
+              <span><i class="swatch" style="background:var(--ochre)"></i>2 boucles</span>
+              <span><i class="swatch" style="background:var(--accent)"></i>3 boucles</span>
+            </span>
+          </summary>
+          <div class="tok-stream" id="chatHeatmap"></div>
+        </details>
+      </div>
+
+      <div class="chat-grid single" id="chatGrid"></div>
+    </section>
+
+    <!-- TAB 2: MINI-PYTHON EXECUTOR -->
+    <section class="tab-panel" id="tab-python">
       <div class="grid-py">
         <div class="panel">
-          <h2>Programme Python (arithmétique mod 16)</h2>
+          <h2>Programme Mini-Python (arithmétique mod 16)</h2>
           <p class="panel-note">
-            Modifie le code librement ou génère un programme plus long que la fenêtre d’entraînement (<strong>24 lignes = 1×</strong>,
-            <strong>48 lignes = 2× OOD</strong>, <strong>96 lignes = 4× OOD</strong>). Variables <code>a..f</code>, entiers <code>0..15</code>,
+            Modifie le code ou génère un programme plus long que l’entraînement (<strong>24L = 1×</strong>,
+            <strong>48L = 2× OOD</strong>, <strong>96L = 4× OOD</strong>). Variables <code>a..f</code>, <code>0..15</code>,
             <code>if/else</code>, <code>a, b = b, a</code>, <code>for _ in range(k)</code>.
           </p>
           <div class="toolbar">
-            <button class="btn" type="button" onclick="genPy(6)">6 lignes</button>
-            <button class="btn" type="button" onclick="genPy(16)">16 lignes</button>
+            <button class="btn" type="button" onclick="genPy(6)">6L</button>
+            <button class="btn" type="button" onclick="genPy(16)">16L</button>
             <button class="btn" type="button" onclick="genPy(24)">24L (train)</button>
             <button class="btn" type="button" onclick="genPy(48)">48L (2× OOD)</button>
             <button class="btn" type="button" onclick="genPy(96)">96L (4× OOD)</button>
             <button class="btn btn-primary" id="runPyBtn" type="button" onclick="runPy()">Exécuter ▶</button>
           </div>
-          <textarea class="code-input" id="pyCode" spellcheck="false"></textarea>
+          <textarea class="code-input" id="pyCode" style="min-height:330px;" spellcheck="false"></textarea>
           <div class="error-box" id="pyErr"></div>
         </div>
 
@@ -185,54 +320,19 @@
             </table>
           </div>
 
-          <div class="heatmap-box">
-            <h2 style="font-size:0.98rem;margin-bottom:6px;">Carte thermique du routeur Cross-MoD (RAM-CPU)</h2>
-            <div class="legend">
-              <span><i class="swatch" style="background:var(--inset);border:1px solid var(--rule-strong)"></i>Boucle 1 (rapide)</span>
-              <span><i class="swatch" style="background:var(--ochre)"></i>Boucle 2 (top 50%)</span>
-              <span><i class="swatch" style="background:var(--accent)"></i>Boucle 3 (top 25% · raisonnement profond)</span>
-            </div>
+          <details class="heatmap-details" open>
+            <summary>
+              <strong>Carte thermique du routeur Cross-MoD (RAM-CPU)</strong>
+              <span class="legend">
+                <span><i class="swatch" style="background:var(--inset);border:1px solid var(--rule-strong)"></i>Boucle 1</span>
+                <span><i class="swatch" style="background:var(--ochre)"></i>Boucle 2 (top 50%)</span>
+                <span><i class="swatch" style="background:var(--accent)"></i>Boucle 3 (top 25%)</span>
+              </span>
+            </summary>
             <div class="tok-stream" id="pyHeatmap"></div>
-          </div>
+          </details>
         </div>
       </div>
-    </section>
-
-    <!-- TAB 2: TEXT COMPLETION / MINI-CHATBOT -->
-    <section class="tab-panel" id="tab-chat">
-      <div class="panel">
-        <h2>Complétion comparative — 4 modèles Palier S (FineWeb-Edu, 700M tokens)</h2>
-        <p class="panel-note">
-          Ces modèles de 50M–68M paramètres sont des modèles de base pré-entraînés sur du texte éducatif anglais (pas encore instruction-tuned).
-          Tape un début de phrase scientifique, historique ou technique pour comparer leur fluidité et voir quels tokens déclenchent 3 boucles dans S4.
-        </p>
-        <div class="toolbar">
-          <button class="btn" type="button" onclick="setPrompt('The discovery of DNA structure in 1953 revolutionized biology because')">ADN (1953)</button>
-          <button class="btn" type="button" onclick="setPrompt('When designing a modern graphics processor, engineers must carefully balance')">GPU / Hardware</button>
-          <button class="btn" type="button" onclick="setPrompt('In computer science, a hash table allows fast lookup by')">Hash table</button>
-          <button class="btn" type="button" onclick="setPrompt('The main difference between renewable energy and fossil fuels is that')">Énergie</button>
-        </div>
-        <textarea class="code-input" id="chatPrompt" style="min-height:84px;font-family:var(--serif);font-size:0.98rem;">The discovery of DNA structure in 1953 revolutionized biology because</textarea>
-        <div class="chat-controls">
-          <label>Tokens : <input id="chatTokens" type="number" value="60" min="16" max="120" style="width:62px;" /></label>
-          <label>Température : <input id="chatTemp" type="number" value="0.7" step="0.1" min="0.1" max="1.4" style="width:58px;" /></label>
-          <label>Top-k : <input id="chatTopk" type="number" value="40" min="1" max="100" style="width:58px;" /></label>
-          <button class="btn btn-primary" id="runChatBtn" type="button" onclick="runChat()">Générer sur les 4 modèles ▶</button>
-        </div>
-        <div class="error-box" id="chatErr"></div>
-
-        <div class="heatmap-box" id="chatHeatmapWrap" style="display:none;">
-          <div class="legend" style="margin-bottom:6px;">
-            <span><strong>Routeur MoD de S4 sur ton prompt :</strong></span>
-            <span><i class="swatch" style="background:var(--inset);border:1px solid var(--rule-strong)"></i>1 boucle</span>
-            <span><i class="swatch" style="background:var(--ochre)"></i>2 boucles</span>
-            <span><i class="swatch" style="background:var(--accent)"></i>3 boucles</span>
-          </div>
-          <div class="tok-stream" id="chatHeatmap"></div>
-        </div>
-      </div>
-
-      <div class="chat-grid" id="chatGrid"></div>
     </section>
   </main>
 
@@ -258,6 +358,259 @@
 
     const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 
+    // Lightweight, rock-solid Python syntax highlighter (token-by-token, never breaks HTML)
+    const PY_KW = new Set([
+      "def","class","return","if","elif","else","for","while","in","not","and","or","is",
+      "import","from","as","try","except","finally","with","yield","lambda","pass","break",
+      "continue","raise","assert","del","global","nonlocal","True","False","None","async","await"
+    ]);
+    const PY_BI = new Set([
+      "print","len","range","int","float","str","list","dict","set","tuple","bool","sum","min",
+      "max","abs","enumerate","zip","map","filter","sorted","reversed","isinstance","type","open","super"
+    ]);
+
+    function highlightPythonLine(line) {
+      let out = "";
+      let i = 0;
+      const n = line.length;
+      let prevWord = "";
+      while (i < n) {
+        const ch = line[i];
+        // Comment
+        if (ch === "#") {
+          out += '<span class="sy-cmt">' + esc(line.slice(i)) + "</span>";
+          break;
+        }
+        // String literal ('...' or "...")
+        if (ch === "'" || ch === '"') {
+          const triple = line.slice(i, i + 3) === ch.repeat(3);
+          const q = triple ? ch.repeat(3) : ch;
+          let j = i + q.length;
+          while (j < n) {
+            if (!triple && line[j] === "\\") { j += 2; continue; }
+            if (line.slice(j, j + q.length) === q) { j += q.length; break; }
+            j++;
+          }
+          out += '<span class="sy-str">' + esc(line.slice(i, j)) + "</span>";
+          i = j;
+          prevWord = "";
+          continue;
+        }
+        // Number
+        if (/[0-9]/.test(ch) && (i === 0 || !/[A-Za-z0-9_]/.test(line[i - 1]))) {
+          let j = i;
+          while (j < n && /[0-9._eExXa-fA-F]/.test(line[j])) j++;
+          out += '<span class="sy-num">' + esc(line.slice(i, j)) + "</span>";
+          i = j;
+          prevWord = "";
+          continue;
+        }
+        // Identifier / keyword
+        if (/[A-Za-z_]/.test(ch)) {
+          let j = i;
+          while (j < n && /[A-Za-z0-9_]/.test(line[j])) j++;
+          const w = line.slice(i, j);
+          if (PY_KW.has(w)) {
+            out += '<span class="sy-kw">' + esc(w) + "</span>";
+          } else if (prevWord === "def" || prevWord === "class") {
+            out += '<span class="sy-fn">' + esc(w) + "</span>";
+          } else if (PY_BI.has(w)) {
+            out += '<span class="sy-bi">' + esc(w) + "</span>";
+          } else {
+            out += esc(w);
+          }
+          prevWord = w;
+          i = j;
+          continue;
+        }
+        out += esc(ch);
+        if (!/\s/.test(ch)) prevWord = "";
+        i++;
+      }
+      return out;
+    }
+
+    let codeBlockCounter = 0;
+    const codeStore = {};
+
+    function renderCodeBlock(code, lang) {
+      const id = "cb_" + (++codeBlockCounter);
+      const clean = code.replace(/^\n+|\n+$/g, "");
+      codeStore[id] = clean;
+      const lines = clean.split("\n");
+      const isPy = !lang || /^(py|python|python3)$/i.test(lang);
+      const rows = lines.map((ln, idx) =>
+        `<div class="code-line"><span class="code-ln">${idx + 1}</span><span class="code-txt">${isPy ? highlightPythonLine(ln) : esc(ln)}</span></div>`
+      ).join("");
+      return `
+        <div class="code-card">
+          <div class="code-card-bar">
+            <span>${esc(lang || "python")} · ${lines.length} ligne${lines.length > 1 ? "s" : ""}</span>
+            <button class="copy-btn" type="button" onclick="copyCode('${id}', this)">Copier</button>
+          </div>
+          <pre class="code-pre">${rows}</pre>
+        </div>`;
+    }
+
+    function copyCode(id, btn) {
+      navigator.clipboard?.writeText(codeStore[id] || "");
+      btn.textContent = "Copié ✓";
+      setTimeout(() => { btn.textContent = "Copier"; }, 1200);
+    }
+
+    function renderInlineMd(txt) {
+      let s = esc(txt);
+      s = s.replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
+      s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
+      return s;
+    }
+
+    function looksLikeRawPython(text) {
+      const trimmed = text.trim();
+      if (trimmed.includes("```")) return false;
+      return /^(import |from |def |class |@)/m.test(trimmed) && (trimmed.includes(":") || trimmed.includes("return "));
+    }
+
+    function renderMarkdown(rawText) {
+      const text = String(rawText || "").replace(/\r\n/g, "\n");
+      if (!text.trim()) return '<p style="color:var(--muted);font-style:italic;">(Sortie vide)</p>';
+      if (looksLikeRawPython(text)) return renderCodeBlock(text, "python");
+
+      // Split fenced code blocks ```lang ... ``` (handles unclosed trailing fence gracefully!)
+      const parts = [];
+      const fenceRe = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)(?:```|$)/g;
+      let lastIdx = 0;
+      let m;
+      while ((m = fenceRe.exec(text)) !== null) {
+        if (m.index > lastIdx) parts.push({ type: "md", text: text.slice(lastIdx, m.index) });
+        parts.push({ type: "code", lang: m[1] || "python", text: m[2] });
+        lastIdx = fenceRe.lastIndex;
+      }
+      if (lastIdx < text.length) parts.push({ type: "md", text: text.slice(lastIdx) });
+
+      return parts.map(part => {
+        if (part.type === "code") return renderCodeBlock(part.text, part.lang);
+        const lines = part.text.split("\n");
+        let html = "";
+        let inUl = false;
+        let para = [];
+        const flushPara = () => {
+          if (para.length) { html += "<p>" + renderInlineMd(para.join(" ")) + "</p>"; para = []; }
+        };
+        const closeUl = () => { if (inUl) { html += "</ul>"; inUl = false; } };
+
+        for (const rawLn of lines) {
+          const ln = rawLn.trim();
+          if (!ln) { flushPara(); closeUl(); continue; }
+          if (/^#{1,4}\s+/.test(ln)) {
+            flushPara(); closeUl();
+            html += "<h4>" + renderInlineMd(ln.replace(/^#{1,4}\s+/, "")) + "</h4>";
+          } else if (/^[-*•]\s+/.test(ln)) {
+            flushPara();
+            if (!inUl) { html += "<ul>"; inUl = true; }
+            html += "<li>" + renderInlineMd(ln.replace(/^[-*•]\s+/, "")) + "</li>";
+          } else {
+            closeUl();
+            para.push(ln);
+          }
+        }
+        flushPara(); closeUl();
+        return html;
+      }).join("");
+    }
+
+    function formatHeatmapTok(tok) {
+      if (tok === "\n") return "↵";
+      if (tok === "\n\n") return "↵↵";
+      return tok.replace(/\n/g, "↵");
+    }
+
+    function setInstructPrompt(txt) {
+      document.getElementById("chatPrompt").value = txt;
+      document.getElementById("chatInstruct").checked = true;
+    }
+    function setRawPrompt(txt) {
+      document.getElementById("chatPrompt").value = txt;
+      document.getElementById("chatInstruct").checked = false;
+    }
+
+    async function reloadPalierL() {
+      const btn = document.getElementById("reloadCkptBtn");
+      const st = document.getElementById("reloadStatus");
+      btn.disabled = true;
+      st.textContent = "Rechargement…";
+      try {
+        const r = await fetch("/api/chat/reload", { method: "POST", headers: {"Content-Type": "application/json"}, body: "{}" });
+        const d = await r.json();
+        st.textContent = r.ok ? "Checkpoints rechargés ✓" : (d.error || "Erreur");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function runChat() {
+      const btn = document.getElementById("runChatBtn");
+      const errBox = document.getElementById("chatErr");
+      errBox.style.display = "none";
+      btn.disabled = true;
+      btn.textContent = "Génération…";
+      try {
+        const mode = document.getElementById("chatMode").value;
+        const instruct_format = document.getElementById("chatInstruct").checked;
+        const r = await fetch("/api/chat/generate", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            prompt: document.getElementById("chatPrompt").value,
+            max_new_tokens: Number(document.getElementById("chatTokens").value),
+            temperature: Number(document.getElementById("chatTemp").value),
+            top_k: Number(document.getElementById("chatTopk").value),
+            rep_penalty: Number(document.getElementById("chatRep").value),
+            mode,
+            instruct_format,
+          })
+        });
+        const d = await r.json();
+        if (!r.ok || d.error) {
+          errBox.textContent = d.error || "Erreur de génération.";
+          errBox.style.display = "block";
+          return;
+        }
+        const grid = document.getElementById("chatGrid");
+        grid.className = "chat-grid" + (d.outputs.length === 1 ? " single" : "");
+        grid.innerHTML = d.outputs.map(o => {
+          const fullText = d.instruct_format ? o.completion : (d.prompt + o.completion);
+          const prefixHtml = (!d.instruct_format && d.prompt)
+            ? `<div class="prompt-prefix">Prompt : ${esc(d.prompt)}</div>`
+            : "";
+          return `
+            <article class="chat-card">
+              <div class="chat-card-head">
+                <span class="chat-card-title">${esc(o.name)}</span>
+                <span class="chat-card-badge">${o.tok_per_sec} tok/s · ${o.ms} ms</span>
+              </div>
+              <div class="chat-card-body">
+                ${prefixHtml}
+                ${renderMarkdown(fullText)}
+              </div>
+            </article>`;
+        }).join("");
+
+        const hmWrap = document.getElementById("chatHeatmapWrap");
+        if (d.prompt_routing && d.prompt_routing.length) {
+          hmWrap.style.display = "block";
+          if (d.routing_model) document.getElementById("chatHmLabel").textContent = "Routeur Cross-MoD · " + d.routing_model;
+          document.getElementById("chatHeatmap").innerHTML = d.prompt_routing.map(t =>
+            `<span class="tok d${t.depth}" title="Token: ${esc(JSON.stringify(t.tok))} · Profondeur ${t.depth} boucle(s)">${esc(formatHeatmapTok(t.tok))}</span>`
+          ).join("");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Générer ▶";
+      }
+    }
+
+    // Tab 2: Mini-Python Executor
     async function genPy(nLines) {
       const r = await fetch("/api/python/generate", {
         method: "POST", headers: {"Content-Type": "application/json"},
@@ -301,8 +654,7 @@
         ["qwen4_hybrid_8L", "Qwen4 Hybrid 8L"],
         ["ram_cpu_cross_mod", "RAM-CPU Cross-MoD (−25%)"],
       ];
-      const strip = document.getElementById("scoreStrip");
-      strip.innerHTML = order.map(([key, label]) => {
+      document.getElementById("scoreStrip").innerHTML = order.map(([key, label]) => {
         const m = d.models[key];
         if (!m) return "";
         const win = m.trace_acc >= 95 && m.final_ok ? " winner" : "";
@@ -317,8 +669,7 @@
           </div>`;
       }).join("");
 
-      const tbody = document.getElementById("traceBody");
-      tbody.innerHTML = d.lines.map((ln, idx) => {
+      document.getElementById("traceBody").innerHTML = d.lines.map((ln, idx) => {
         const gt = ln.gt.join(", ");
         const cells = order.map(([key]) => {
           const m = d.models[key];
@@ -329,68 +680,19 @@
         return `<tr class="${ln.is_final ? "final-row" : ""}"><td>${esc(ln.line)}</td><td><strong>${esc(gt)}</strong></td>${cells}</tr>`;
       }).join("");
 
-      const hm = document.getElementById("pyHeatmap");
-      hm.innerHTML = (d.router_tokens || []).slice(0, 320).map(t =>
-        `<span class="tok d${t.depth}" title="Profondeur ${t.depth} boucle(s)">${esc(t.tok)}</span>`
+      document.getElementById("pyHeatmap").innerHTML = (d.router_tokens || []).slice(0, 320).map(t =>
+        `<span class="tok d${t.depth}" title="Profondeur ${t.depth} boucle(s)">${esc(formatHeatmapTok(t.tok))}</span>`
       ).join("") + ((d.router_tokens || []).length > 320 ? `<span class="tok d1">… (+${d.router_tokens.length - 320} tok)</span>` : "");
     }
 
-    function setPrompt(txt) {
-      document.getElementById("chatPrompt").value = txt;
-    }
+    // Ctrl+Enter shortcut to run!
+    document.getElementById("chatPrompt").addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); runChat(); }
+    });
 
-    async function runChat() {
-      const btn = document.getElementById("runChatBtn");
-      const errBox = document.getElementById("chatErr");
-      errBox.style.display = "none";
-      btn.disabled = true;
-      btn.textContent = "Génération (4 modèles)…";
-      try {
-        const r = await fetch("/api/chat/generate", {
-          method: "POST", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({
-            prompt: document.getElementById("chatPrompt").value,
-            max_new_tokens: Number(document.getElementById("chatTokens").value),
-            temperature: Number(document.getElementById("chatTemp").value),
-            top_k: Number(document.getElementById("chatTopk").value),
-          })
-        });
-        const d = await r.json();
-        if (!r.ok || d.error) {
-          errBox.textContent = d.error || "Erreur de génération.";
-          errBox.style.display = "block";
-          return;
-        }
-        const grid = document.getElementById("chatGrid");
-        grid.innerHTML = d.outputs.map(o => `
-          <article class="chat-card">
-            <div class="chat-card-head">
-              <span class="chat-card-title">${esc(o.name)}</span>
-              <span class="chat-card-stat">${o.tok_per_sec} tok/s · ${o.ms} ms</span>
-            </div>
-            <div class="chat-body"><span class="chat-prompt-echo">${esc(d.prompt)}</span>${esc(o.completion)}</div>
-          </article>
-        `).join("");
-
-        const hmWrap = document.getElementById("chatHeatmapWrap");
-        if (d.prompt_routing && d.prompt_routing.length) {
-          hmWrap.style.display = "block";
-          document.getElementById("chatHeatmap").innerHTML = d.prompt_routing.map(t =>
-            `<span class="tok d${t.depth}" title="Profondeur ${t.depth}">${esc(t.tok)}</span>`
-          ).join("");
-        }
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Générer sur les 4 modèles ▶";
-      }
-    }
-
-    // Load default example on startup
+    // Load default Mini-Python example silently for Tab 2
     fetch("/api/info").then(r => r.json()).then(info => {
-      if (info.default_code) {
-        document.getElementById("pyCode").value = info.default_code;
-        runPy();
-      }
+      if (info.default_code) document.getElementById("pyCode").value = info.default_code;
     });
   </script>
 </body>

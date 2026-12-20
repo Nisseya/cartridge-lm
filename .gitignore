@@ -16,10 +16,10 @@ dist/
 venv/
 .env
 
-# Data, checkpoints, and experiment outputs
-data/
-runs/
-checkpoints/
+# Data, checkpoints, and experiment outputs (root directories only!)
+/data/
+/runs/
+/checkpoints/
 *.bin
 *.pt
 *.pth

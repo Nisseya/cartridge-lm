@@ -1,0 +1,74 @@
+# Flagship 1.0B Micro-Qwen4 RAM-CPU (100% GPU via BF16+Stochastic-Rounding Muon + FP32 Aux AdamW)
+# Trained on extensible `data/kernel-ds-5b-smollm2/stage1_foundation/` (SmolLM2 49,152 vocab)
+#
+# WSD Stable Philosophy:
+#   - `lr_schedule: wsd` with `wsd_decay_frac: 0.0` keeps LR flat during Stage 1 foundation!
+#   - Drop additional `train_XXX.bin` shards into `stage1_foundation/` at any time and `--resume`!
+#   - When ready to specialize & land, run `XL_1b_ram_cpu_kernel5b_decay.yaml` (`init_from` / `resume_from`)
+#     on `stage2_annealing` + `stage3_verified`, then train swappable 73 MB PKM Cartridges!
+
+model:
+  arch: micro_qwen4_ram_cpu
+  vocab_size: 49152
+  n_layer: 20
+  n_head: 32
+  n_kv_head: 8
+  d_model: 2048
+  d_ff: 5632
+  max_seq_len: 2048
+  dropout: 0.0
+  rope_theta: 100000.0
+  tie_embeddings: true
+  qk_norm: true
+  extra:
+    ram_layers: 15
+    num_loops: 3
+    capacity_schedule: [1.0, 0.5, 0.25]
+    use_pkm: true
+    pkm_n_keys: 256        # 65,536 semantic slots x 512 = 33.5M (swappable 73 MB BF16 cartridges!)
+    pkm_k_dim: 128
+    d_mem: 512
+    pkm_heads: 4
+    pkm_top_k: 32
+    use_lora_relay: true
+    lora_rank: 16
+    mtp_weight: 0.0
+    use_chunked_ce: true
+    gradient_checkpointing: true
+
+data:
+  source: memmap
+  data_dir: data/kernel-ds-5b-smollm2
+  seq_len: 2048
+  num_workers: 4
+  synthetic_kwargs:
+    train_subdir: stage1_foundation
+    val_file: val.bin
+
+train:
+  run_name: flagship_1b_ram_cpu_smollm2_stage1
+  output_dir: runs/flagship_1b
+  seed: 1337
+  max_steps: 50000          # 50k x 131,072 = 6.55B tok (extendable indefinitely on WSD Stable!)
+  batch_size: 2
+  grad_accum_steps: 32      # 131,072 tokens/step (clean 1B batch size + amortizes opt.step!)
+  optimizer: muon_bf16_sr   # BF16+SR hidden 2D Muon (~860M) + FP32 Aux AdamW (~140M emb/PKM/norms)
+  lr: 4.0e-4                # AdamW aux LR (emb, PKM, norms, routers)
+  muon_lr: 2.0e-3           # 5x Muon LR for 2D matrices (Moonlight scaling)
+  muon_momentum: 0.95
+  lr_schedule: wsd
+  wsd_decay_frac: 0.0       # Pure Stable plateau (decay runs separately on stage2 + stage3!)
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  warmup_steps: 500
+  eval_interval: 500
+  eval_batches: 24
+  log_interval: 10
+  save_interval: 500
+  precision: bf16
+  compile_model: true
+  device: cuda
+  use_tensorboard: false

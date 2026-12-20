@@ -19,6 +19,7 @@ venv/
 # Data, checkpoints, and experiment outputs (root directories only!)
 /data/
 /runs/
+/src/rsilab/runs/
 /checkpoints/
 *.bin
 *.pt

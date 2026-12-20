@@ -1,14 +1,14 @@
-# Delta-RAM-CPU
+# Cartridge-LM
 
-**Decoupled Householder Exact-WY DeltaNet RAM + Asymmetric Cross-MoD Reasoning CPU + Swappable Semantic PKM Cartridges**
+**One Fixed Brain, Swappable 50–73 MB Domain Cartridges — Powered by Householder Exact-WY DeltaNet RAM + Asymmetric Cross-MoD CPU + Semantic PKM**
 
-An experimental LLM architecture and single-GPU high-throughput training stack built from scratch for consumer Blackwell GPUs (**RTX 5080 16 GB VRAM**), pushing **1.0B-parameter training 100% on a single 16 GB GPU** with custom SRAM-resident Triton kernels and unbiased BF16+Stochastic-Rounding Muon.
+An experimental LLM architecture and single-GPU high-throughput training stack built from scratch for consumer Blackwell GPUs (**RTX 5080 16 GB VRAM**), pushing **1.0B-parameter training 100% on a single 16 GB GPU** with custom SRAM-resident Triton kernels, unbiased BF16+Stochastic-Rounding Muon, and hot-swappable frozen-brain PKM cartridges (**0.000% forgetting when unplugged**).
 
 ---
 
 ## Core Architecture (`micro_qwen4_ram_cpu`)
 
-Instead of executing identical dense Transformer layers on every trivial token, **Delta-RAM-CPU** decouples linear-time state maintenance, adaptive-depth reasoning, and cold factual memory:
+Instead of executing identical dense Transformer layers on every trivial token, **Cartridge-LM** decouples linear-time state maintenance, adaptive-depth reasoning, and swappable cold factual memory:
 
 ```mermaid
 flowchart LR

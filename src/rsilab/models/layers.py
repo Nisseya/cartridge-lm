@@ -23,14 +23,21 @@ class RMSNorm(nn.Module):
 
 
 class RotaryEmbedding(nn.Module):
-    """Precomputed Rotary Positional Embeddings (RoPE) with automatic cache growth."""
+    """Precomputed Rotary Positional Embeddings (RoPE) with automatic cache growth and optional Dynamic NTK scaling."""
 
-    def __init__(self, head_dim: int, max_seq_len: int = 2048, theta: float = 10000.0) -> None:
+    def __init__(
+        self,
+        head_dim: int,
+        max_seq_len: int = 2048,
+        theta: float = 10000.0,
+        ntk_base_seq_len: int | None = None,
+    ) -> None:
         super().__init__()
         if head_dim % 2 != 0:
             raise ValueError(f"RoPE requires even head_dim, got {head_dim}")
         self.head_dim = head_dim
         self.theta = theta
+        self.ntk_base_seq_len = ntk_base_seq_len
         inv_freq = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim))
         self.register_buffer("inv_freq", inv_freq, persistent=False)
         self._seq_len_cached = 0
@@ -47,6 +54,15 @@ class RotaryEmbedding(nn.Module):
         self._seq_len_cached = seq_len
 
     def forward(self, seq_len: int, dtype: torch.dtype) -> tuple[torch.Tensor, torch.Tensor]:
+        if self.ntk_base_seq_len is not None and seq_len > self.ntk_base_seq_len:
+            scale = float(seq_len) / float(self.ntk_base_seq_len)
+            theta_eff = self.theta * (scale ** (self.head_dim / max(2, self.head_dim - 2)))
+            dev = self.inv_freq.device
+            inv_f = 1.0 / (theta_eff ** (torch.arange(0, self.head_dim, 2, device=dev, dtype=torch.float32) / self.head_dim))
+            t = torch.arange(seq_len, device=dev, dtype=torch.float32)
+            freqs = torch.outer(t, inv_f)
+            emb = torch.cat([freqs, freqs], dim=-1)
+            return emb.cos()[None, None, :, :].to(dtype), emb.sin()[None, None, :, :].to(dtype)
         if seq_len > self._seq_len_cached:
             self._build_cache(seq_len)
         return (

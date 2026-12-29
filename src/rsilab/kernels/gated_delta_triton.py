@@ -9,10 +9,25 @@ Architecture:
 
 from __future__ import annotations
 
+from typing import Any
+
 import torch
 import torch.nn.functional as F
-import triton
-import triton.language as tl
+
+try:
+    import triton
+    import triton.language as tl
+except ImportError:  # macOS Apple Silicon (MPS) / CPU environments without Triton
+    class _TritonStub:
+        @staticmethod
+        def jit(fn: Any = None, **_kwargs: Any) -> Any:
+            return fn if fn is not None else (lambda f: f)
+
+    class _TLStub:
+        constexpr = Any
+
+    triton = _TritonStub()  # type: ignore[assignment]
+    tl = _TLStub()  # type: ignore[assignment]
 
 
 @triton.jit
@@ -699,6 +714,22 @@ def exact_wy_gated_delta_rule(
         a_inv = tril_unit_inv_64_op(l_mat).to(work_dtype)
         rhs_u = vc_b * bc.to(work_dtype).unsqueeze(-1)
         rhs_w = kc_b * (bc * head_decay).to(work_dtype).unsqueeze(-1)
+        sol_cat = torch.matmul(a_inv, torch.cat([rhs_u, rhs_w], dim=-1)).to(work_dtype)
+        u_b, w_b = sol_cat.split(d, dim=-1)
+    elif q.device.type == "mps" and c_len <= 64:
+        # Exact 6-matmul nilpotent Neumann power doubling on Apple Silicon Metal (`L^64 == 0` identically;
+        # avoids unsupported `aten::linalg_solve_triangular` on MPS while staying 100% on Metal GPU!).
+        eye = torch.eye(c_len, device=q.device, dtype=torch.float32)
+        a_inv = eye - l_mat
+        l_pow = torch.matmul(l_mat, l_mat)
+        step_p = 2
+        while step_p < c_len:
+            a_inv = torch.matmul(a_inv, eye + l_pow)
+            step_p *= 2
+            if step_p < c_len:
+                l_pow = torch.matmul(l_pow, l_pow)
+        rhs_u = vc_b.float() * bc.unsqueeze(-1)
+        rhs_w = kc_b.float() * (bc * head_decay).unsqueeze(-1)
         sol_cat = torch.matmul(a_inv, torch.cat([rhs_u, rhs_w], dim=-1)).to(work_dtype)
         u_b, w_b = sol_cat.split(d, dim=-1)
     else:

@@ -79,6 +79,7 @@ class TrainConfig:
     grad_clip: float = 1.0
     warmup_steps: int = 100
     precision: str = "bf16"  # bf16 | fp16 | fp32
+    use_fp8: bool = False    # Blackwell/Hopper FP8 Tensor-Core Linear (torch._scaled_mm)
     compile_model: bool = False
     eval_interval: int = 100
     eval_batches: int = 20

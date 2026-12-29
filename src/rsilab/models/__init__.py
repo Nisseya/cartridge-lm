@@ -4,6 +4,7 @@ from rsilab.models import (  # noqa: F401
     baseline_gpt,
     bitnet_gpt,
     block_diffusion_gpt,
+    brain_cerebellum,
     entropy_patch_gpt,
     looped_gpt,
     micro_qwen4,

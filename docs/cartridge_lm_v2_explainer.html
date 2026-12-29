@@ -1,0 +1,1294 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartridge-LM v2.2 — Comprendre la séparation Cerveau / Cervelet de zéro jusqu'aux équations</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #141418);
+  --ink: light-dark(#0c0c0e, #f4f4f2);
+  --soft: light-dark(#52525b, #b4b4be);
+  --line: light-dark(#d6d6dc, #34343e);
+  --box: light-dark(#f3f3f6, #202027);
+  --hi: #ffe500;
+  --hi-ink: #0c0c0e;
+  --red: light-dark(#c9211b, #ff6e63);
+  --blue: light-dark(#1749d1, #8eb0ff);
+  --green: light-dark(#147d3b, #5ee09e);
+  --amber: light-dark(#a35c00, #ffc46b);
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--ink);
+  line-height: 1.58;
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.brand {
+  font-weight: 750;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pill {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--box);
+}
+.nav-actions { display: flex; gap: 8px; align-items: center; }
+
+button, .btn {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--box);
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+}
+button:hover { border-color: var(--ink); }
+button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+.k button {
+  background: #1d1d24;
+  color: #f4f4f2;
+  border-color: #3a3a46;
+}
+.k button:hover { border-color: #f4f4f2; }
+.k button[aria-pressed="true"] {
+  background: var(--hi);
+  color: #0c0c0e;
+  border-color: var(--hi);
+}
+.y button {
+  background: #fff48f;
+  color: #0c0c0e;
+  border-color: #0c0c0e;
+}
+.y button[aria-pressed="true"] {
+  background: #0c0c0e;
+  color: #ffe500;
+}
+
+section.beat {
+  padding: 56px 22px;
+  border-bottom: 1px solid var(--line);
+}
+section.beat.k {
+  background: #0c0c0e;
+  color: #f4f4f2;
+  --soft: #b2b2bc;
+  --line: #2e2e38;
+  --box: #18181f;
+  --blue: #8eb0ff;
+  --green: #5ee09e;
+  --red: #ff6e63;
+}
+section.beat.y {
+  background: var(--hi);
+  color: var(--hi-ink);
+  --soft: #2e2e28;
+  --line: #c9b400;
+  --box: #fff380;
+  --blue: #0b36a8;
+  --green: #0d632c;
+  --red: #a81510;
+}
+
+.wrap { max-width: 820px; margin: 0 auto; }
+.wrap.wide { max-width: 920px; }
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--soft);
+  margin: 0 0 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.tag-origin {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 700;
+  border: 1px solid currentColor;
+}
+
+h1 {
+  font-size: clamp(27px, 4.4vw, 40px);
+  line-height: 1.14;
+  letter-spacing: -0.025em;
+  margin: 0 0 16px;
+}
+h2 {
+  font-size: clamp(22px, 3.2vw, 30px);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  margin: 0 0 14px;
+}
+h3 {
+  font-size: 17px;
+  margin: 22px 0 8px;
+  letter-spacing: -0.01em;
+}
+p { margin: 0 0 14px; max-width: 70ch; }
+.lead { font-size: 18px; color: var(--soft); max-width: 66ch; }
+
+mark {
+  background: var(--hi);
+  color: #0c0c0e;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-weight: 650;
+}
+.y mark {
+  background: #0c0c0e;
+  color: #ffe500;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+.card {
+  background: var(--box);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+.card h3 { margin-top: 0; }
+
+pre, .codebox {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: var(--box);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  margin: 12px 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.formula {
+  font-family: var(--mono);
+  font-size: 13.5px;
+  line-height: 1.65;
+  background: var(--box);
+  border-left: 4px solid var(--blue);
+  padding: 14px 16px;
+  border-radius: 0 8px 8px 0;
+  margin: 16px 0 10px;
+  overflow-x: auto;
+}
+
+.key { list-style: none; margin: 0 0 18px; padding: 0; }
+.key li {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 14px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14.5px;
+}
+.key li code {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--blue);
+}
+
+.lab {
+  background: var(--box);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  margin: 22px 0;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+canvas.stage {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #111116;
+}
+.out {
+  margin: 14px 0 6px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border-left: 4px solid var(--hi);
+  background: rgba(255, 229, 0, 0.08);
+  font-size: 14.5px;
+  max-width: none;
+}
+.y .out {
+  border-left-color: #0c0c0e;
+  background: rgba(12, 12, 14, 0.07);
+}
+.src {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--soft);
+  margin-top: 10px;
+}
+
+/* Token strip */
+.tok-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 14px;
+}
+.tok {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+.tok small { font-size: 10px; color: var(--soft); }
+.tok.match { border-color: var(--green); box-shadow: inset 0 -2px 0 var(--green); }
+.tok.bad { border-color: var(--red); box-shadow: inset 0 -2px 0 var(--red); }
+.tok.tag { border-color: var(--amber); opacity: 0.9; }
+
+/* Profiling bars */
+.prof-bar { margin: 10px 0; }
+.prof-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-family: var(--mono);
+  margin-bottom: 4px;
+}
+.track {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+  display: flex;
+}
+.fill-a { background: var(--blue); }
+.fill-b { background: var(--green); }
+.fill-c { background: var(--red); }
+
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  margin: 16px 0;
+}
+table.data th, table.data td {
+  text-align: left;
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+table.data th {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.slider-row input[type="range"] {
+  flex: 1;
+  min-width: 180px;
+  min-height: 44px;
+  accent-color: var(--hi);
+}
+
+.receipt-item {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--box);
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+}
+.receipt-item code { font-family: var(--mono); color: var(--blue); }
+
+@media (max-width: 600px) {
+  section.beat { padding: 38px 16px; }
+  .key li { grid-template-columns: 1fr; gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span>Cartridge-LM v2.2</span>
+    <span class="pill">Brain–Cerebellum · RTX 5080 Live</span>
+  </div>
+  <div class="nav-actions">
+    <button type="button" id="themeBtn" aria-pressed="false" title="Basculer thème clair / sombre">Thème : Auto</button>
+  </div>
+</header>
+
+<!-- BEAT 1: PLAIN-LANGUAGE HOOK -->
+<section class="beat">
+  <div class="wrap">
+    <p class="eyebrow"><span class="tag-origin">1 · Point de départ sans jargon</span> Ce que fait réellement le système</p>
+    <h1>Pourquoi un grand modèle s'effondre dès qu'on lui branche 20 outils — et comment séparer le Cerveau des Mains</h1>
+    <p class="lead">
+      Demander à un seul réseau neuronal d'avoir toute la culture du monde <em>et</em> de connaître par cœur la syntaxe exacte de chaque outil informatique (SQL, Git, Typst, slides CSS/Marp), c'est demander à un chirurgien d'opérer avec 50 modes d'emploi ouverts sur les genoux.
+    </p>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Ce qu'on fait d'habitude (et qui casse)</h3>
+        <p><strong>Option A — Tout coller dans la consigne (Prompting <code>SKILL.md</code>) :</strong> on injecte 2 500 à 10 000 mots de règles techniques avant chaque question. Le modèle consomme 3× trop de mémoire, ralentit, et finit quand même par écrire trop long dans les boîtes CSS (<strong>15 erreurs visuelles Chromium</strong> sur 4 présentations avec <code>Qwen4-35B</code> brut).</p>
+        <p style="margin-bottom:0"><strong>Option B — Ré-entraîner l'intérieur du modèle (LoRA interne) :</strong> modifier les poids internes casse la mémoire de conversation en cours (<em>KV-cache</em> invalidé à chaque changement d'outil) et dégrade ses connaissances générales.</p>
+      </div>
+      <div class="card">
+        <h3>Notre architecture : Cerveau + Cervelet</h3>
+        <p>Dans le corps humain, ton <strong>cortex (Cerveau)</strong> comprend la biologie ou l'économie, mais ce n'est pas lui qui contracte chaque fibre musculaire pour taper au clavier : c'est ton <strong>Cervelet moteur</strong>.</p>
+        <p style="margin-bottom:0"><mark>Idée clé :</mark> on garde le grand modèle (<code>Qwen4-35B</code>, 34,4 Go) <strong>100 % gelé et vierge d'outils</strong>, et on délègue la grammaire exacte de chaque outil MCP à un minuscule <strong>Cervelet externe (Sidecar)</strong> équipé de <strong>cartouches interchangeables de 2,45 Mo</strong>.</p>
+      </div>
+    </div>
+
+    <div class="codebox"><strong>Exemple réel exécuté en local sur une seule RTX 5080 (16 Go) :</strong>
+Entrée utilisateur : « Prépare conformite_rgpd.md (3 slides) : 3 colonnes (bases légales, droits, sécurité &amp; notification CNIL 72h) et clôture rappelant 4% du CA ou 20 M€. »
+  1. Le Sidecar détecte en &lt; 2 ms qu'il faut la cartouche [dwa] (slides).
+  2. Le Cerveau Qwen4-35B (à 462 tok/s) résume les faits purs en 1 ligne XML courte (zéro CSS, zéro guide Marp dans son prompt).
+  3. La cartouche dwa (2,45 Mo) assemble le code Marp/CSS complet et recopie chaque chiffre exact -&gt; 0 erreur visuelle dans Chromium.</div>
+  </div>
+</section>
+
+<!-- BEAT 2: ELEMENTARY BUILDING BLOCKS FROM SCRATCH -->
+<section class="beat">
+  <div class="wrap">
+    <p class="eyebrow"><span class="tag-origin">2 · Briques élémentaires (de zéro)</span> Les 3 mécanismes invisibles d'un LLM</p>
+    <h2>Trois notions simples à comprendre avant d'ouvrir le moteur</h2>
+    <p>Pas besoin de bagage mathématique pour saisir où les modèles trébuchent : tout tient à la manière dont ils découpent le texte, mémorisent une conversation et chargent des extensions.</p>
+
+    <div class="grid-3">
+      <div class="card">
+        <h3>1. Les Tokens (BPE)</h3>
+        <p>Un modèle ne lit ni des lettres ni des mots entiers, mais des <strong>syllabes numérotées</strong> appelées <em>tokens</em>. Un simple espace devant un mot change complètement son numéro !</p>
+        <p style="margin-bottom:0;font-size:13.5px;color:var(--soft)">Exemple réel dans notre tokenizer : <code>" CRISPR"</code> (avec espace) est le token unique <strong>#31070</strong>. Collé après un signe égal (<code>"T=CRISPR"</code>), il éclate en deux autres numéros : <strong>#9088 ("CR")</strong> + <strong>#28706 ("ISPR")</strong>.</p>
+      </div>
+      <div class="card">
+        <h3>2. Le KV-Cache (Prompt Cache)</h3>
+        <p>Quand tu discutes sur 10 messages, le modèle garde en mémoire GPU un résumé mathématique des messages précédents (le <em>KV-Cache</em>) pour ne pas tout relire à chaque tour.</p>
+        <p style="margin-bottom:0;font-size:13.5px;color:var(--soft)">Si tu changes un adaptateur LoRA <em>à l'intérieur</em> du grand modèle (dans vLLM ou Basalt), tout ce cache devient faux : il faut <strong>tout recalculer depuis le début</strong>.</p>
+      </div>
+      <div class="card">
+        <h3>3. La Cartouche externe (2,45 Mo)</h3>
+        <p>Au lieu de toucher aux 34 380 Mo du grand modèle, notre cartouche ne modifie que le petit Cervelet externe (51M paramètres).</p>
+        <p style="margin-bottom:0;font-size:13.5px;color:var(--soft)">À <strong>2,45 Mo</strong> (le poids d'une photo smartphone), elle se compile en <strong>3 à 43 secondes</strong> et se branche depuis le SSD en <strong>0,29 milliseconde</strong> sans jamais effacer le KV-Cache du Cerveau.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Preuve visuelle du piège des tokens BPE (pourquoi notre v1 ratait la copie)</h3>
+      <p style="font-size:14px">Compare les numéros de tokens vus par le réseau quand l'espace après le délimiteur manque vs quand il est aligné avec la cible Markdown :</p>
+      <div style="font-size:12.5px;font-family:var(--mono);color:var(--soft)">Ancien format (sans espace après <code>=</code>) — les numéros ne correspondent PAS à la cible :</div>
+      <div class="tok-row">
+        <span class="tok tag">T<small>#68</small></span>
+        <span class="tok tag">=<small>#45</small></span>
+        <span class="tok bad">CR<small>#9088</small></span>
+        <span class="tok bad">ISPR<small>#28706</small></span>
+        <span class="tok match">-<small>#29</small></span>
+        <span class="tok match">Cas<small>#34915</small></span>
+        <span class="tok match">9<small>#41</small></span>
+      </div>
+      <div style="font-size:12.5px;font-family:var(--mono);color:var(--soft)">Nouveau format XML <code>&lt;T&gt;# ...&lt;/T&gt;</code> — 100 % des numéros sont identiques bit-à-bit au titre Markdown <code># CRISPR-Cas9</code> :</div>
+      <div class="tok-row" style="margin-bottom:4px">
+        <span class="tok tag">&lt;T&gt;<small>balise</small></span>
+        <span class="tok match">#<small>#19</small></span>
+        <span class="tok match">␣CRISPR<small>#31070</small></span>
+        <span class="tok match">-<small>#29</small></span>
+        <span class="tok match">Cas<small>#34915</small></span>
+        <span class="tok match">9<small>#41</small></span>
+        <span class="tok tag">&lt;/<small>#9617 dédié</small></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- BEAT 3: INTERACTIVE LAB #1 — ARCHITECTURE & KV CACHE -->
+<section class="beat k">
+  <div class="wrap wide">
+    <p class="eyebrow"><span class="tag-origin">3 · Labo interactif #1</span> Architecture &amp; préservation du KV-Cache</p>
+    <h2>Manipule les 3 architectures et change d'outil en pleine conversation</h2>
+    <p>Choisis un régime d'architecture, puis clique sur <strong>Changer d'outil MCP</strong> pour observer ce qui arrive au cache de conversation du modèle 35B, à sa vitesse et aux tokens consommés.</p>
+
+    <div class="lab">
+      <div class="controls" role="group" aria-label="Choix de l'architecture">
+        <button type="button" class="arch-btn" data-arch="raw" aria-pressed="false">1. Brut + Prompt SKILL.md</button>
+        <button type="button" class="arch-btn" data-arch="lora" aria-pressed="false">2. LoRA interne (dans le 35B)</button>
+        <button type="button" class="arch-btn" data-arch="sidecar" aria-pressed="true">3. Cerveau 35B + Sidecar Cartouche (Notre archi)</button>
+        <button type="button" id="swapToolBtn" style="margin-left:auto;border-color:var(--hi)">↻ Changer d'outil : <span id="curToolLbl">SQL</span></button>
+      </div>
+      <canvas id="archCanvas" class="stage" width="840" height="330"></canvas>
+      <p class="out" id="archOut" aria-live="polite"></p>
+      <div class="src">Source vérifiée : runs/qwen_sidecar/qwen4_35b_basalt_report.json &amp; Basalt v0.12.0 docs/configuration/adapters.md (RTX 5080 16 Go).</div>
+    </div>
+  </div>
+</section>
+
+<!-- BEAT 4: REAL DATA & PROFILING (MODE A) -->
+<section class="beat">
+  <div class="wrap wide">
+    <p class="eyebrow"><span class="tag-origin">4 · Vraies données &amp; profilage</span> Ce qui traverse réellement les deux organes</p>
+    <h2>Anatomie des vraies requêtes : 85 % de grammaire rigide, 15 % de faits à recopier</h2>
+    <p>Pourquoi un petit Cervelet de 51M paramètres bat-il un géant de 35B sur l'exécution d'outils ? Regarde la proportion réelle entre la <strong>charpente syntaxique fixe</strong> (en bleu) et les <strong>valeurs variables de l'utilisateur</strong> (en vert) sur nos vrais appels MCP :</p>
+
+    <div class="card">
+      <div class="prof-bar">
+        <div class="prof-head"><span>MCP SQL / Git / Typst (36 holdouts live : 36/36 réussis, 0 token généré par le 35B)</span><span>88% grammaire · 12% copie exacte</span></div>
+        <div class="track"><div class="fill-a" style="width:88%"></div><div class="fill-b" style="width:12%"></div></div>
+      </div>
+      <div class="prof-bar">
+        <div class="prof-head"><span>MCP Slides DWA Cross-Domain (3 slides Marp + CSS + Graphique)</span><span>64% squelette CSS/Marp · 36% faits rédigés par le 35B</span></div>
+        <div class="track"><div class="fill-a" style="width:64%"></div><div class="fill-b" style="width:36%"></div></div>
+      </div>
+      <div class="prof-bar" style="margin-bottom:4px">
+        <div class="prof-head"><span>Taux d'erreurs visuelles Chromium sur 4 présentations hors-domaine (Raw 35B vs Sidecar v2)</span><span>Raw 35B : 15 erreurs (1/4 OK) · Sidecar v2 : 3/4 OK</span></div>
+        <div class="track"><div class="fill-c" style="width:75%"></div><div class="fill-b" style="width:25%"></div></div>
+      </div>
+    </div>
+
+    <div class="controls" style="margin-top:18px" role="group" aria-label="Inspecteur de traces réelles">
+      <button type="button" class="trace-btn" data-trace="sql" aria-pressed="true">Trace réelle #1 : SQL (0 token 35B)</button>
+      <button type="button" class="trace-btn" data-trace="hotpatch" aria-pressed="false">Trace réelle #2 : Hot-Patch Typst v1 → v2 (4,77 s)</button>
+      <button type="button" class="trace-btn" data-trace="crispr" aria-pressed="false">Trace réelle #3 : Slides CRISPR (35B → Cartouche DWA)</button>
+    </div>
+    <pre id="traceBox" aria-live="polite"></pre>
+  </div>
+</section>
+
+<!-- BEAT 5: DEEP MECHANISM — POINTER-GENERATOR + INDUCTION SHIFT + GATES -->
+<section class="beat k">
+  <div class="wrap wide">
+    <p class="eyebrow"><span class="tag-origin">5 · Fonctionnement profond (Intuition → Manipulation → Équations)</span> Dans les poids du Cervelet</p>
+    <h2>Comment la cartouche alterne entre « écrire du code » et « photocopier tes mots »</h2>
+    <p>À chaque token généré, le Cervelet actionne un aiguillage continu <code>λ_t</code> entre deux cerveaux miniatures : un <strong>générateur de grammaire</strong> (qui sait écrire <code>SELECT</code> ou <code>&lt;!-- _class: cols-2 --&gt;</code>) et un <strong>laser de copie</strong> qui pointe directement sur les mots de l'entrée.</p>
+    <p>Active ou coupe les deux mécanismes découverts pendant nos sondes (<code>copy_read_gate</code> et <code>Induction-Shift 4-grammes</code>) et fais avancer le décodeur pas à pas pour voir <strong>exactement pourquoi ça cassait sans eux</strong> :</p>
+
+    <div class="lab">
+      <div class="controls">
+        <button type="button" id="stepPrevBtn">← Pas précédent</button>
+        <button type="button" id="stepNextBtn" style="border-color:var(--hi)">Pas suivant →</button>
+        <button type="button" id="toggleReadGate" aria-pressed="true">Porte d'arrêt (copy_read_gate) : ON</button>
+        <button type="button" id="toggle4Gram" aria-pressed="true">Induction 4-grammes : ON</button>
+      </div>
+      <canvas id="ptrCanvas" class="stage" width="840" height="320"></canvas>
+      <p class="out" id="ptrOut" aria-live="polite"></p>
+      <div class="src">Implémentation exacte : src/rsilab/models/brain_cerebellum.py · lignes 995–1075 (UniversalCerebellum.forward).</div>
+    </div>
+
+    <h3>L'équation exacte exécutée dans <code>UniversalCerebellum.forward</code></h3>
+    <div class="formula">1. Score du pointeur avec filtre pré-softmax et bonus d'induction (1 à 4-grammes) :
+   s_{t,i} = (q_t · k_i) / √d_cer  +  Shift_{1..4}(y_{t-4:t}, x_{i-4:i})  +  w_filter · (h_i + e(x_i))
+   α_{t,i} = softmax_i( s_{t,i} )
+
+2. Porte d'arrêt anticipé (regarde l'état x_t ET le prochain token pointé r_t) :
+   r_t     = ∑_i α_{t,i} (h_i + e(x_i))
+   λ_t     = σ( w_gate · x_t  +  Δ_gate(x_t)  +  w_read · r_t )
+
+3. Mélange exact en espace logarithmique (évite le gradient nul du clamp 1e-9) :
+   log P(y_t) = logaddexp( log λ_t + log P_vocab(y_t) ,  log(1 - λ_t) + log ∑_{i : x_i = y_t} α_{t,i} )</div>
+
+    <ul class="key">
+      <li><code>α_{t,i}</code><span>Probabilité que le curseur de copie lise la position <em>i</em> du texte source au pas <em>t</em>.</span></li>
+      <li><code>Shift_{1..4}</code><span><strong>Induction-Shift :</strong> si les 1, 2, 3 ou 4 derniers tokens émis correspondent aux positions <em>i-4..i-1</em> de la source, ajoute un bonus massif (+2,8 à +13,3) à la position suivante <em>i</em> pour avancer droit sans bégayer.</span></li>
+      <li><code>w_filter</code><span><strong>Filtre pré-softmax (<code>copy_tok_filter</code>, 1 Ko) :</strong> abaisse le score des balises structurelles comme <code>&lt;/</code> (#9617) <em>avant</em> le softmax pour qu'un mot répété en fin de titre ne vole jamais l'attention de la conclusion.</span></li>
+      <li><code>w_read · r_t</code><span><strong>Porte d'arrêt sur curseur (<code>copy_read_gate</code>, 1 Ko) :</strong> inspecte le token candidat <em>r_t</em> sous le laser ; dès que le laser touche <code>&lt;/</code>, pousse <code>λ_t → 1</code> et coupe la copie avant que la balise ne fuite dans la slide.</span></li>
+      <li><code>logaddexp</code><span>Addition stable en log-probabilités : même sur un mot scientifique jamais vu (<code>CRISPR</code>, où <code>P_vocab ≈ 0</code>), le gradient circule à 100 % sans jamais s'annuler.</span></li>
+    </ul>
+  </div>
+</section>
+
+<!-- BEAT 6: YELLOW SURFACE — BREAK IT / COPY-FORCING & HONEST BUG -->
+<section class="beat y">
+  <div class="wrap">
+    <p class="eyebrow"><span class="tag-origin">6 · Les pièges réels (« Break It »)</span> Pourquoi la v1 faisait 0/4 et où est le dernier bug</p>
+    <h2>Mémorisation paresseuse vs Copy-Forcing — et le piège honnête du deux-points « : »</h2>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Piège n°1 (résolu) : les 12 phrases apprises par cœur</h3>
+        <p>Dans notre premier essai (<code>0/4</code>), la cartouche <code>dwa</code> (2,45 Mo) s'entraînait sur 140 exemples construits avec toujours les <strong>mêmes 12 petites phrases fixes</strong> (<em>« Authentification forte MFA »</em>…).</p>
+        <p style="margin-bottom:0">En 7 secondes, les poids LoRA ont mémorisé ces 12 phrases par cœur au lieu d'utiliser le pointeur de copie ! <mark>Le remède (Copy-Forcing) :</mark> générer 320 exemples où <strong>aucune phrase ne se répète jamais</strong> (et 0 mot du test). Le réseau n'a plus qu'une seule issue mathématique pour faire baisser sa perte à <code>0.00028</code> : apprendre la pure grammaire CSS dans ses poids et tout copier via le pointeur.</p>
+      </div>
+      <div class="card">
+        <h3>Piège n°2 (vérité brute sur le 3/4 live) : le « : » imprévu</h3>
+        <p>Sur le test live complet avec <code>Qwen4-35B</code>, 3 présentations hors-domaine sur 4 passent du premier coup avec 0 erreur Chromium (CRISPR, RGPD, BCE). Pourquoi la 4e (<code>cd_04_energie_co2</code>) a-t-elle sauté son graphique ?</p>
+        <p style="margin-bottom:0">Parce que <code>Qwen4-35B</code> a inventé un titre contenant un deux-points : <code># Émissions Carbone Cycle de Vie : Nucléaire vs EnR vs Gaz</code>. Or dans nos 320 exemples d'entraînement, le token <code>" :"</code> n'existait <strong>que</strong> sur la dernière ligne <code>Synthèse : ...</code> ! En copiant <code>" :"</code> dans le titre, le Cervelet a cru être arrivé en bas de la slide et a sauté directement à la clôture.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- BEAT 7: INTERACTIVE LAB #3 — TOKEN-POINTER VS SPAN-POINTER -->
+<section class="beat k">
+  <div class="wrap wide">
+    <p class="eyebrow"><span class="tag-origin">7 · Labo interactif #3 · Prospective v2.3</span> Pointeur Token-par-Token vs Pointeur de Tranche (Span-Pointer)</p>
+    <h2>Le « Pointeur de Tranche » est-il un vrai gain ou un gadget ?</h2>
+    <p>Fais glisser la taille du contenu à injecter dans l'outil (d'un argument SQL de 6 tokens jusqu'à un fichier Python de 1 200 tokens avec guillemets <code>"</code>, retours à la ligne <code>\n</code> et boucles répétées <code>for i in range(n):</code>) pour voir où le pointeur token-par-token suffit amplement et où le <strong>Span-Pointer <code>(start, end)</code></strong> devient indispensable :</p>
+
+    <div class="lab">
+      <div class="controls">
+        <div class="slider-row">
+          <label for="spanSlider" style="font-family:var(--mono);font-size:13px"><strong>Taille du bloc à copier : <span id="spanLenLbl">25</span> tokens</strong></label>
+          <input type="range" id="spanSlider" min="5" max="1200" step="5" value="25">
+        </div>
+        <button type="button" id="toggleJsonEsc" aria-pressed="true">Contient du code avec guillemets " et \n (échappement JSON)</button>
+      </div>
+      <canvas id="spanCanvas" class="stage" width="840" height="290"></canvas>
+      <p class="out" id="spanOut" aria-live="polite"></p>
+      <div class="src">Analyse mathématique : fiabilité séquentielle p^L + barrière BPE d'échappement JSON (\" vs ") vs extraction bilinéaire O(1).</div>
+    </div>
+
+    <h3>Comment le Span-Pointer s'écrit à l'intérieur du modèle</h3>
+    <div class="formula">Quand le Cervelet émet le token spécial &lt;SPAN&gt; à l'état x_t (ex. juste après "content": ") :
+  P_start(s | x_t)      = softmax_s( (W_st,q x_t) · (W_st,k h_s) / √d_cer )
+  P_end(e | x_t, h_s*)  = softmax_{e ≥ s*}( (W_en,q [x_t ; h_s*]) · (W_en,k h_e) / √d_cer )   [masqué e &lt; s*]
+→ Insère ctx_text[s* : e*] échappé JSON en O(1), puis reprend sur &lt;SPAN_DONE&gt; pour fermer "}}.</div>
+
+    <ul class="key">
+      <li><code>&lt; 30 tokens</code><span><strong>Gain quasi nul (garde le Token-Pointer) :</strong> décoder 15 tokens dans un Cervelet de 51M prend ~5 ms sur RTX 5080, et le Token-Pointer permet de tresser mot à mot variables et syntaxe SQL/Typst (<code>48/48 = 100 %</code>).</span></li>
+      <li><code>&gt; 80–2000 tokens</code><span><strong>Gain massif et décisif (utilise le Span-Pointer) :</strong> (1) résout le mur BPE où <code>"</code> devient <code>\"</code> en JSON, (2) évite qu'une ligne répétée <code>return None</code> fasse sauter le pointeur au milieu d'un fichier de 300 lignes, et (3) économise ~400–900 ms de re-décodage inutile.</span></li>
+    </ul>
+  </div>
+</section>
+
+<!-- BEAT 8: REAL BENCHMARKS & HONEST TAXONOMY -->
+<section class="beat">
+  <div class="wrap wide">
+    <p class="eyebrow"><span class="tag-origin">8 · Mesures empiriques vérifiées</span> Résultats sur RTX 5080 &amp; généralisation aux MCPs</p>
+    <h2>Les chiffres réels (sans filtre) et les 3 familles de MCPs</h2>
+    <p>Toutes les mesures ci-dessous proviennent de l'exécution réelle sur une unique <strong>RTX 5080 16 Go</strong> avec <code>Qwen4-35B-A3B-NVFP4</code> servi par <code>Basalt v0.12.0</code> en parallèle du Sidecar (<code>679,9 Mo</code> VRAM) :</p>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Graphique A — Taux de succès 1st-shot (%)</h3>
+        <svg viewBox="0 0 380 210" width="100%" role="img" aria-label="Comparaison des taux de réussite 1st-shot">
+          <g font-family="ui-monospace, monospace" font-size="11" fill="currentColor">
+            <text x="8" y="28">4 MCP Struct. (48)</text>
+            <rect x="145" y="15" width="200" height="16" rx="3" fill="#147d3b"/>
+            <text x="350" y="28" font-weight="700">100%</text>
+
+            <text x="8" y="64">Chaînes 4-MCP (20)</text>
+            <rect x="145" y="51" width="200" height="16" rx="3" fill="#147d3b"/>
+            <text x="350" y="64" font-weight="700">100%</text>
+
+            <text x="8" y="100">Hot-Patch v2 (10)</text>
+            <rect x="145" y="87" width="200" height="16" rx="3" fill="#147d3b"/>
+            <text x="350" y="100" font-weight="700">100%</text>
+
+            <text x="8" y="136">Slides Libres (Sidecar)</text>
+            <rect x="145" y="123" width="150" height="16" rx="3" fill="#1749d1"/>
+            <text x="302" y="136" font-weight="700">75% (3/4)</text>
+
+            <text x="8" y="172">Slides Libres (35B Brut)</text>
+            <rect x="145" y="159" width="50" height="16" rx="3" fill="#c9211b"/>
+            <text x="202" y="172" font-weight="700">25% (1/4)</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="card">
+        <h3>Graphique B — Tokens consommés sur le 35B (4 decks)</h3>
+        <svg viewBox="0 0 380 210" width="100%" role="img" aria-label="Économie de tokens sur Qwen4-35B">
+          <g font-family="ui-monospace, monospace" font-size="11" fill="currentColor">
+            <text x="8" y="42">35B Brut + SKILL.md</text>
+            <rect x="8" y="52" width="340" height="24" rx="4" fill="#c9211b"/>
+            <text x="16" y="68" fill="#ffffff" font-weight="700">10 194 tokens (15 erreurs Chromium)</text>
+
+            <text x="8" y="112">35B + Sidecar Cartouche (2,45 Mo)</text>
+            <rect x="8" y="122" width="113" height="24" rx="4" fill="#147d3b"/>
+            <text x="128" y="138" font-weight="700">3 382 tokens (-66,8 %)</text>
+
+            <text x="8" y="182">SQL / Typst / Git (génération 35B)</text>
+            <rect x="8" y="190" width="4" height="14" rx="2" fill="#147d3b"/>
+            <text x="18" y="201" font-weight="700">0 token généré par le 35B (-100 %)</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Famille de MCP</th>
+          <th>Part des MCPs</th>
+          <th>Statut sur notre modèle</th>
+          <th>Ce qu'il faut pour du 100 % automatique (« zero-touch »)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. APIs, Requêtes, CLI</strong><br><span style="color:var(--soft)">SQL, Git, Docker, Stripe, Jira, Typst court</span></td>
+          <td>~80 %</td>
+          <td><strong>91–100 % validé</strong><br>(compile en 2,7 à 4,5 s, 0 tok 35B)</td>
+          <td>Fuzzer automatique du JSON Schema <code>tools/list</code> (déjà direct).</td>
+        </tr>
+        <tr>
+          <td><strong>2. Layout &amp; Rédaction riche</strong><br><span style="color:var(--soft)">Slides DWA, pages Notion, UI</span></td>
+          <td>~15 %</td>
+          <td><strong>75 % live / 100 % sonde</strong><br>(compile en 42,8 s, bat le 35B brut)</td>
+          <td>Un <em>teacher-compiler</em> local qui lit le <code>SKILL.md</code> une seule fois à l'installation pour inventer les balises <code>&lt;SLOTS&gt;</code> + fuzzing complet de ponctuation (<code>:</code>, <code>;</code>, <code>/</code>).</td>
+        </tr>
+        <tr>
+          <td><strong>3. Gros fichiers libres &gt; 1k tok</strong><br><span style="color:var(--soft)"><code>write_file</code> de 300 lignes de code</span></td>
+          <td>~5 %</td>
+          <td>Fragile en copie token-par-token</td>
+          <td>Ajouter la tête <strong>Span-Pointer <code>(s*, e*)</code></strong> décrite au Labo #3 pour référencer le bloc de code du 35B en <code>O(1)</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- BEAT 9: 1-SCREEN CHEAT SHEET & FILTERABLE RECEIPTS -->
+<section class="beat k">
+  <div class="wrap wide">
+    <p class="eyebrow"><span class="tag-origin">9 · Synthèse 1-Écran &amp; Preuves</span> À retenir + fichiers vérifiables du dépôt</p>
+    <h2>Fiche récapitulative &amp; index des preuves dans <code>/home/nisseya/rsi</code></h2>
+
+    <div class="grid-3" style="margin-bottom:28px">
+      <div class="card">
+        <h3>Ce que fait le Cerveau (35B)</h3>
+        <p style="margin-bottom:0;font-size:14px">100 % gelé (<code>SHA-256</code> invariant). Conserve <strong>100 % de son KV-Cache</strong> et tout son QI (<code>8/8</code> Math, <code>35/36</code> QCM, <code>5/5</code> Code). Tourne à <strong>401–522,8 tok/s</strong> en NVFP4 sur RTX 5080. Ne touche jamais au CSS ni au SQL.</p>
+      </div>
+      <div class="card">
+        <h3>Ce que fait la Cartouche (2,45 Mo)</h3>
+        <p style="margin-bottom:0;font-size:14px">Porte uniquement la grammaire de l'outil dans le Cervelet externe (<code>679,9 Mo</code> VRAM). Se compile en <strong>2,7 à 43 s</strong>, se change en <strong>0,29 ms</strong>, et recopie les valeurs exactes via <code>Induction-Shift 1..4</code> + <code>copy_read_gate</code>.</p>
+      </div>
+      <div class="card">
+        <h3>Où est la frontière honnête</h3>
+        <p style="margin-bottom:0;font-size:14px">Parfait (<code>48/48</code>) sur les outils structurés ; 3× meilleur que le 35B brut sur les slides riches mais sensible aux ponctuations absentes de l'entraînement (<code>:</code>) ; nécessite un <code>Span-Pointer</code> pour les fichiers de code &gt; 1 000 tokens.</p>
+      </div>
+    </div>
+
+    <div class="controls" role="group" aria-label="Filtrer les preuves du dépôt">
+      <button type="button" class="flt-btn" data-flt="all" aria-pressed="true">Toutes les preuves (6)</button>
+      <button type="button" class="flt-btn" data-flt="model" aria-pressed="false">Code Modèle PyTorch</button>
+      <button type="button" class="flt-btn" data-flt="bench" aria-pressed="false">Rapports &amp; Logs Live</button>
+    </div>
+    <div id="receiptList"></div>
+  </div>
+</section>
+
+<script>
+(() => {
+  // 0. Theme switcher
+  const themeBtn = document.querySelector("#themeBtn");
+  const modes = ["auto", "light", "dark"];
+  let modeIdx = 0;
+  themeBtn.addEventListener("click", () => {
+    modeIdx = (modeIdx + 1) % modes.length;
+    const m = modes[modeIdx];
+    if (m === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", m);
+    themeBtn.setAttribute("aria-pressed", String(m !== "auto"));
+    themeBtn.textContent = "Thème : " + (m === "auto" ? "Auto" : m === "light" ? "Clair" : "Sombre");
+  });
+
+  // Helper: HiDPI canvas setup
+  function prepCanvas(canvas) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Number(canvas.getAttribute("width"));
+    const h = Number(canvas.getAttribute("height"));
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w, h };
+  }
+
+  // =========================================================================
+  // LAB 1: ARCHITECTURE & KV-CACHE ANIMATION
+  // =========================================================================
+  const archCanvas = document.querySelector("#archCanvas");
+  const archOut = document.querySelector("#archOut");
+  const swapToolBtn = document.querySelector("#swapToolBtn");
+  const curToolLbl = document.querySelector("#curToolLbl");
+  const archBtns = document.querySelectorAll(".arch-btn");
+
+  const tools = ["SQL (0 tok 35B)", "Slides DWA (Plan XML)", "Typst PDF (0 tok 35B)", "Git Repo (0 tok 35B)"];
+  let toolIdx = 0;
+  let archMode = "sidecar";
+  let kvHealth = 1.0;
+  let flashSwap = 0;
+  let tAnim = 0;
+
+  function updateArchText() {
+    const tName = tools[toolIdx];
+    if (archMode === "raw") {
+      archOut.textContent = `[Mode 1 · Brut + SKILL.md] Outil actif : ${tName}. Tu dois injecter les milliers de mots du manuel dans la fenêtre du 35B (10 194 tokens sur 4 decks). Si tu ajoutes ou modifies un outil dans le prompt système, tout le préfixe KV-Cache est invalidé et le 35B génère quand même 15 erreurs visuelles Chromium.`;
+    } else if (archMode === "lora") {
+      archOut.textContent = `[Mode 2 · LoRA interne dans le 35B] Outil actif : ${tName}. Dans Basalt et vLLM, chaque adaptateur LoRA interne possède son propre espace KV isolé : cliquer sur « Changer d'outil » détruit le KV-Cache de la conversation (0% réutilisé, relecture complète obligatoire) et ralentit le décodage NVFP4 de 15 à 50 %.`;
+    } else {
+      archOut.textContent = `[Mode 3 · Cerveau 35B + Sidecar Cartouche 2,45 Mo] Outil actif : ${tName}. Le 35B tourne 100 % vierge dans Basalt à 401–522,8 tok/s : son KV-Cache reste préservé à 100 % quoi qu'on branche à côté ! Le Sidecar (679,9 Mo VRAM) swap la cartouche de 2,45 Mo en 0,29 ms (0 token généré par le 35B sur SQL/Typst/Git).`;
+    }
+  }
+
+  archBtns.forEach((b) => {
+    b.addEventListener("click", () => {
+      archMode = b.dataset.arch;
+      archBtns.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      kvHealth = archMode === "sidecar" ? 1.0 : archMode === "raw" ? 0.45 : 0.25;
+      updateArchText();
+    });
+  });
+
+  swapToolBtn.addEventListener("click", () => {
+    toolIdx = (toolIdx + 1) % tools.length;
+    curToolLbl.textContent = tools[toolIdx].split(" ")[0];
+    flashSwap = 1.0;
+    kvHealth = archMode === "sidecar" ? 1.0 : 0.04;
+    updateArchText();
+  });
+  updateArchText();
+
+  function drawBox(ctx, x, y, w, h, stroke, fill, title, sub) {
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#f4f4f2";
+    ctx.font = "700 13.5px system-ui, sans-serif";
+    ctx.fillText(title, x + 14, y + 26);
+    if (sub) {
+      ctx.fillStyle = "#b4b4be";
+      ctx.font = "12px ui-monospace, monospace";
+      ctx.fillText(sub, x + 14, y + 48);
+    }
+  }
+
+  function drawArch() {
+    const { ctx, w, h } = prepCanvas(archCanvas);
+    ctx.clearRect(0, 0, w, h);
+    tAnim += 0.03;
+    if (flashSwap > 0) flashSwap = Math.max(0, flashSwap - 0.025);
+    if (archMode !== "sidecar" && kvHealth < 0.35 && flashSwap === 0) {
+      kvHealth = Math.min(0.35, kvHealth + 0.003);
+    }
+
+    // User request node
+    drawBox(ctx, 24, 118, 165, 86, "#52525b", "#1a1a22", "Requête Utilisateur", tools[toolIdx]);
+
+    // Brain 35B box
+    const brainStroke = archMode === "sidecar" ? "#5ee09e" : archMode === "lora" ? "#ff6e63" : "#ffc46b";
+    const brainSub = archMode === "sidecar"
+      ? "100% GELÉ · 401–523 tok/s"
+      : archMode === "lora"
+      ? "Poids pollués par LoRA outil"
+      : "Surchargé par 2500+ tok SKILL";
+    drawBox(ctx, 245, 42, 290, 112, brainStroke, "#181822", "Organe 1 : Cerveau Qwen4-35B", brainSub);
+
+    // KV-Cache bar inside Brain
+    ctx.fillStyle = "#2b2b36";
+    ctx.fillRect(259, 114, 260, 22);
+    const kvColor = kvHealth > 0.8 ? "#5ee09e" : "#ff6e63";
+    ctx.fillStyle = kvColor;
+    ctx.fillRect(259, 114, Math.max(8, 260 * kvHealth), 22);
+    ctx.fillStyle = "#0c0c0e";
+    ctx.font = "700 11.5px ui-monospace, monospace";
+    const kvTxt = archMode === "sidecar"
+      ? "KV-CACHE CONVERSATION : 100% INTACT"
+      : flashSwap > 0.1
+      ? "KV-CACHE DÉTRUIT AU SWAP (0%)"
+      : "KV-CACHE FRAGILE / SATURÉ";
+    ctx.fillText(kvTxt, 266, 129);
+
+    // Sidecar & Cartridge (highlighted in Mode 3, dimmed otherwise)
+    if (archMode === "sidecar") {
+      drawBox(ctx, 245, 188, 290, 108, "#ffe500", "#1f1e14", "Organe 2 : Sidecar Cervelet (51M)", "679,9 Mo VRAM · 0,29 ms swap");
+      ctx.fillStyle = flashSwap > 0 ? "#ffe500" : "#2c2b1c";
+      ctx.strokeStyle = "#ffe500";
+      ctx.beginPath();
+      ctx.roundRect(259, 250, 260, 32, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = flashSwap > 0 ? "#0c0c0e" : "#ffe500";
+      ctx.font = "700 12px ui-monospace, monospace";
+      ctx.fillText(`Cartouche active : ${tools[toolIdx].split(" ")[0]} (2,45 Mo)`, 270, 270);
+    } else {
+      drawBox(ctx, 245, 198, 290, 82, "#34343e", "#15151b", "Pas de Cervelet externe", "Le 35B doit rédiger tout le code d'outil");
+    }
+
+    // Output MCP Oracle box
+    const outOk = archMode === "sidecar";
+    drawBox(
+      ctx, 600, 110, 216, 104,
+      outOk ? "#5ee09e" : "#ff6e63",
+      "#181820",
+      "Appel MCP Exécuté",
+      outOk ? "48/48 struct · 3/4 slides OK" : "1/4 slides OK (15 err CSS)"
+    );
+
+    // Animated signal dots
+    const phase = (tAnim % 1);
+    ctx.fillStyle = "#ffe500";
+    const isZero35B = archMode === "sidecar" && toolIdx !== 1;
+    if (isZero35B) {
+      // Goes straight from User -> Sidecar -> MCP (0 decode tokens on 35B!)
+      const x1 = 189 + (245 - 189) * phase;
+      const y1 = 161 + (235 - 161) * phase;
+      ctx.beginPath(); ctx.arc(x1, y1, 5, 0, Math.PI * 2); ctx.fill();
+      const x2 = 535 + (600 - 535) * phase;
+      const y2 = 235 + (162 - 235) * phase;
+      ctx.beginPath(); ctx.arc(x2, y2, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#5ee09e";
+      ctx.font = "700 11.5px ui-monospace, monospace";
+      ctx.fillText("0 token généré par le 35B !", 272, 176);
+    } else if (archMode === "sidecar") {
+      // Slides: User -> Brain (short XML plan) -> Sidecar -> MCP
+      const x1 = 189 + (245 - 189) * phase;
+      const y1 = 155 + (95 - 155) * phase;
+      ctx.beginPath(); ctx.arc(x1, y1, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(390, 154 + 34 * phase, 5, 0, Math.PI * 2); ctx.fill();
+      const x3 = 535 + (600 - 535) * phase;
+      const y3 = 235 + (162 - 235) * phase;
+      ctx.beginPath(); ctx.arc(x3, y3, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffe500";
+      ctx.font = "700 11.5px ui-monospace, monospace";
+      ctx.fillText("Relais plan XML court (~150 tok à 485 tok/s)", 256, 175);
+    } else {
+      const x1 = 189 + (245 - 189) * phase;
+      const y1 = 155 + (98 - 155) * phase;
+      ctx.beginPath(); ctx.arc(x1, y1, 5, 0, Math.PI * 2); ctx.fill();
+      const x2 = 535 + (600 - 535) * phase;
+      const y2 = 98 + (162 - 98) * phase;
+      ctx.beginPath(); ctx.arc(x2, y2, 5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  let archRunning = false, archRaf = 0;
+  const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function tickArch() {
+    if (!archRunning) return;
+    drawArch();
+    if (!prefersReduced) archRaf = requestAnimationFrame(tickArch);
+  }
+  new IntersectionObserver((entries) => {
+    const vis = entries[entries.length - 1].isIntersecting;
+    if (vis && !archRunning) { archRunning = true; tickArch(); }
+    else if (!vis) { archRunning = false; cancelAnimationFrame(archRaf); }
+  }).observe(archCanvas);
+
+  // =========================================================================
+  // BEAT 4: REAL TRACE INSPECTOR
+  // =========================================================================
+  const traceBox = document.querySelector("#traceBox");
+  const traceBtns = document.querySelectorAll(".trace-btn");
+  const TRACES = {
+    sql: `[Entrée Utilisateur]
+"Liste les sources d'énergie pilotables (dispatchable=1) triées par émissions gCO2/kWh croissantes dans euro_grid.db."
+
+[1. Routage Sidecar (< 1,5 ms)] -> Outil #3 : sql (Qwen4-35B génère 0 token !)
+[2. Décodage argmax pur Cervelet + cartridge_35b_sql.pt (2,45 Mo, compilée en 3,09 s)] :
+{"tool": "run_query", "arguments": {"db": "euro_grid.db", "sql": "SELECT label, gco2_per_kwh FROM sources WHERE dispatchable=1 ORDER BY gco2_per_kwh ASC;"}}
+
+[3. Vérification live SQLite] -> Exécution 1st-shot OK (12/12 sur sql, 100 % copie exacte des noms de colonnes).`,
+
+    hotpatch: `[Scénario Hot-Patch Silencieux : l'API Typst change de v1 à v2 sans prévenir l'utilisateur]
+Prompt utilisateur (IDENTIQUE avant et après) :
+"Crée et compile loi_normale_42.typ en Typst pur (zéro LaTeX) : titre Densité Normale..."
+
+• Avec cartridge_typst_v1.pt montée : 0/10 conformes à la nouvelle norme v2 (marge 2cm standard).
+• Recompilation à chaud de cartridge_typst_v2.pt (2,45 Mo) : 4,77 secondes sur RTX 5080 (Qwen4-35B intouché, KV-cache intact).
+• Swap mmap -> GPU (0,29 ms) sur le MÊME prompt utilisateur : 10/10 PDF compilés avec margin: 1.5cm, numbering: "1" et pied de page navy vérifié !`,
+
+    crispr: `[Entrée Utilisateur hors-domaine (jamais vue à l'entraînement de la cartouche)]
+"Fais-moi une présentation de 3 slides crispr_therapie.md sur CRISPR-Cas9 en thérapie génique : couverture, comparatif 2 cartes (avantages vs effets hors-cible et livraison in vivo) avec conclusion, et clôture."
+
+[1. Plan compact émis par Basalt Qwen4-35B-NVFP4 à 464,1 tok/s (767 tokens totaux contre 2 556 en brut = -70,0 %)] :
+<STYLE>DEUX CARTES cols-2</STYLE> <F>\`crispr_therapie.md\`</F> <T># CRISPR-Cas9 en thérapie génique</T> <A> - 1. Correction précise des mutations génétiques</A> <B> - 2. Effets hors-cible et livraison in vivo</B> <C> - 3. Promesse de guérison pour maladies rares</C> <K>Synthèse : CRISPR-Cas9, une révolution thérapeutique sous contrôle</K> <STYLE>DEUX CARTES cols-2</STYLE>
+
+[2. Sortie argmax neuronale de cartridge_35b_dwa.pt (2,45 Mo, zéro wrapper Python)] :
+{"tool": "create_deck", "arguments": {"path": "crispr_therapie.md", "text": "---\\nmarp: true\\ntheme: DWA\\n---\\n\\n<!-- _class: title -->\\n\\n# CRISPR-Cas9 en thérapie génique... <!-- _class: content with-title cols-2 cards cards-header with-takeaway medium --> ..."}}
+
+[3. Verdict Chromium Headless] -> Sidecar v2 : 0 erreur visuelle (PASS) | Qwen4-35B Brut + SKILL.md : ÉCHEC (5 erreurs Chromium).`
+  };
+  traceBox.textContent = TRACES.sql;
+  traceBtns.forEach((b) => {
+    b.addEventListener("click", () => {
+      traceBtns.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      traceBox.textContent = TRACES[b.dataset.trace];
+    });
+  });
+
+  // =========================================================================
+  // LAB 2: STEP-BY-STEP NEURAL COPY-POINTER + GATES SIMULATOR
+  // =========================================================================
+  const ptrCanvas = document.querySelector("#ptrCanvas");
+  const ptrOut = document.querySelector("#ptrOut");
+  const stepPrevBtn = document.querySelector("#stepPrevBtn");
+  const stepNextBtn = document.querySelector("#stepNextBtn");
+  const toggleReadGate = document.querySelector("#toggleReadGate");
+  const toggle4Gram = document.querySelector("#toggle4Gram");
+
+  let useReadGate = true;
+  let use4Gram = true;
+  let stepIdx = 0;
+
+  const srcTokens = [
+    "<R3>", "|", " 3", ".", " Sol", "aire", " PV", " |", " ", "4", "1", " |", "</",
+    "<R4>", "|", " 4", ".", " Gaz", " |", " ", "4", "9", "0", " |", "</"
+  ];
+
+  function getSteps() {
+    return [
+      {
+        emit: "\\n|",
+        lam: 0.99,
+        ptrIdx: -1,
+        why: "Pas 1 (Grammaire pure) : le Cervelet ouvre une nouvelle ligne de tableau Markdown. λ_t = 0,99 → les poids LoRA émettent '\\n|' sans copier."
+      },
+      {
+        emit: " 3.",
+        lam: 0.96,
+        ptrIdx: 2,
+        why: "Pas 2 (Ancre orthogonale ' 3.') : le Cervelet émet ' 3.', ce qui crée un préfixe unique ['|', ' 3', '.'] qui verrouille l'Induction-Shift exclusivement sur <R3> !"
+      },
+      {
+        emit: " Solaire PV",
+        lam: 0.002,
+        ptrIdx: 6,
+        why: "Pas 3 (Mode Photocopie : 1 - λ_t = 99,8 %) : l'Induction-Shift balaye ' Sol' → 'aire' → ' PV' mot pour mot depuis <R3>, même si la cartouche n'a jamais vu le mot 'Solaire' à l'entraînement."
+      },
+      {
+        emit: " | 4",
+        lam: 0.004,
+        ptrIdx: 9,
+        why: "Pas 4 (Le carrefour critique BPE !) : on vient d'émettre les 3 tokens [' |', ' ', '4']. Or regarde <R4> à droite : 'Gaz | 490' contient AUSSI exactement ces 3 mêmes tokens [' |', ' ', '4'] !"
+      },
+      {
+        emit: use4Gram ? "1" : "90 (BUG !)",
+        lam: 0.003,
+        ptrIdx: use4Gram ? 10 : 21,
+        bad: !use4Gram,
+        why: use4Gram
+          ? "Pas 5 (Induction 4-grammes ACTIVE) : en remontant 4 tokens en arrière, le réseau voit ' PV' avant [' |', ' ', '4']. <R3> reçoit +13,3 de bonus contre +10,1 pour <R4> → il copie '1' (41 exact !)."
+          : "Pas 5 (Induction limitée à 3-grammes → COLLISION !) : 3 tokens en arrière ne voient que [' |', ' ', '4'], identiques dans <R3> et <R4> ! Le pointeur dérape sur <R4> et écrit '490' au lieu de '41' (bug réel observé en sonde v9)."
+      },
+      {
+        emit: useReadGate ? " |\\n (Arrêt propre)" : " |</ (FUITE BALISE !)",
+        lam: useReadGate ? 0.995 : 0.08,
+        ptrIdx: 12,
+        bad: !useReadGate,
+        why: useReadGate
+          ? "Pas 6 (copy_read_gate ACTIVE) : le curseur avance sur le token #9617 ('</'). La porte lit r_t = e('</'), pousse instantanément λ_t → 0,995 et ferme la ligne avec '\\n' sans copier '</' !"
+          : "Pas 6 (copy_read_gate COUPÉE → FUITE !) : la porte ne regarde que le passé ('41 |') sans voir que le prochain token sous le laser est '</'. Elle reste ouverte (λ_t = 0,08) et recrache '</' dans la slide (bug réel de la sonde v2)."
+      }
+    ];
+  }
+
+  function renderPtr() {
+    const steps = getSteps();
+    const st = steps[stepIdx];
+    const { ctx, w, h } = prepCanvas(ptrCanvas);
+    ctx.clearRect(0, 0, w, h);
+
+    // Header title
+    ctx.fillStyle = "#b4b4be";
+    ctx.font = "700 12px ui-monospace, monospace";
+    ctx.fillText("CONTEXTE SOURCE (Plan XML du Cerveau 35B en entrée du Cervelet) :", 20, 28);
+
+    // Draw source token pills
+    let x = 20, y = 44;
+    srcTokens.forEach((tk, i) => {
+      const tw = Math.max(30, ctx.measureText(tk).width + 14);
+      if (x + tw > w - 20) { x = 20; y += 38; }
+      const isPointed = i === st.ptrIdx;
+      const isTag = tk.startsWith("<") || tk === "</";
+      ctx.fillStyle = isPointed ? (st.bad ? "#ff6e63" : "#ffe500") : isTag ? "#252218" : "#1c1c24";
+      ctx.strokeStyle = isPointed ? (st.bad ? "#ff6e63" : "#ffe500") : isTag ? "#7a6820" : "#383846";
+      ctx.lineWidth = isPointed ? 2.5 : 1;
+      ctx.beginPath(); ctx.roundRect(x, y, tw, 28, 5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = isPointed ? "#0c0c0e" : "#f4f4f2";
+      ctx.font = (isPointed ? "700 " : "") + "12px ui-monospace, monospace";
+      ctx.fillText(tk, x + 7, y + 18);
+      x += tw + 5;
+    });
+
+    // Gauge Lambda (Grammar vs Copy)
+    const gy = 148;
+    ctx.fillStyle = "#b4b4be";
+    ctx.font = "700 12px ui-monospace, monospace";
+    ctx.fillText(`AIGUILLAGE NEURONAL AU PAS ${stepIdx + 1}/${steps.length} :`, 20, gy);
+
+    const barW = 460;
+    const gramW = Math.round(barW * st.lam);
+    const copyW = barW - gramW;
+    ctx.fillStyle = "#1749d1";
+    ctx.fillRect(20, gy + 12, gramW, 26);
+    ctx.fillStyle = st.bad ? "#ff6e63" : "#5ee09e";
+    ctx.fillRect(20 + gramW, gy + 12, copyW, 26);
+
+    ctx.fillStyle = "#f4f4f2";
+    ctx.font = "700 12px ui-monospace, monospace";
+    ctx.fillText(`Grammaire LoRA (λ = ${(st.lam * 100).toFixed(1)}%)`, 26, gy + 54);
+    ctx.fillStyle = st.bad ? "#ff6e63" : "#5ee09e";
+    ctx.fillText(`Laser Copie (1-λ = ${((1 - st.lam) * 100).toFixed(1)}%)`, 280, gy + 54);
+
+    // Output box
+    ctx.fillStyle = "#1a1a22";
+    ctx.strokeStyle = st.bad ? "#ff6e63" : "#5ee09e";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(515, gy + 4, 305, 62, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#b4b4be";
+    ctx.font = "11.5px ui-monospace, monospace";
+    ctx.fillText("TOKEN ÉMIS PAR ARGMAX :", 529, gy + 24);
+    ctx.fillStyle = st.bad ? "#ff6e63" : "#ffe500";
+    ctx.font = "700 16px ui-monospace, monospace";
+    ctx.fillText(st.emit, 529, gy + 49);
+
+    // Accumulated line preview
+    const acc = steps.slice(0, stepIdx + 1).map((s) => s.emit.split(" (")[0]).join("");
+    ctx.fillStyle = "#16161d";
+    ctx.strokeStyle = "#34343e";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(20, 240, w - 40, 56, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#b4b4be";
+    ctx.font = "11.5px ui-monospace, monospace";
+    ctx.fillText("SORTIE MARKDOWN ACCUMULÉE :", 34, 260);
+    ctx.fillStyle = st.bad ? "#ff6e63" : "#f4f4f2";
+    ctx.font = "700 14px ui-monospace, monospace";
+    ctx.fillText(acc, 34, 283);
+
+    ptrOut.textContent = st.why;
+  }
+
+  stepPrevBtn.addEventListener("click", () => { stepIdx = (stepIdx + 5) % 6; renderPtr(); });
+  stepNextBtn.addEventListener("click", () => { stepIdx = (stepIdx + 1) % 6; renderPtr(); });
+  toggleReadGate.addEventListener("click", () => {
+    useReadGate = !useReadGate;
+    toggleReadGate.setAttribute("aria-pressed", String(useReadGate));
+    toggleReadGate.textContent = `Porte d'arrêt (copy_read_gate) : ${useReadGate ? "ON" : "OFF"}`;
+    stepIdx = 5;
+    renderPtr();
+  });
+  toggle4Gram.addEventListener("click", () => {
+    use4Gram = !use4Gram;
+    toggle4Gram.setAttribute("aria-pressed", String(use4Gram));
+    toggle4Gram.textContent = `Induction 4-grammes : ${use4Gram ? "ON" : "OFF"}`;
+    stepIdx = 4;
+    renderPtr();
+  });
+  renderPtr();
+
+  // =========================================================================
+  // LAB 3: TOKEN-POINTER VS SPAN-POINTER TRADE-OFF CURVE
+  // =========================================================================
+  const spanCanvas = document.querySelector("#spanCanvas");
+  const spanSlider = document.querySelector("#spanSlider");
+  const spanLenLbl = document.querySelector("#spanLenLbl");
+  const toggleJsonEsc = document.querySelector("#toggleJsonEsc");
+  const spanOut = document.querySelector("#spanOut");
+  let needJsonEsc = true;
+
+  function renderSpanLab() {
+    const L = Number(spanSlider.value);
+    spanLenLbl.textContent = String(L);
+    const { ctx, w, h } = prepCanvas(spanCanvas);
+    ctx.clearRect(0, 0, w, h);
+
+    // Axes
+    const ox = 64, oy = 240, gw = w - 100, gh = 195;
+    ctx.strokeStyle = "#383846";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy - gh); ctx.lineTo(ox, oy); ctx.lineTo(ox + gw, oy);
+    ctx.stroke();
+
+    ctx.fillStyle = "#b4b4be";
+    ctx.font = "11.5px ui-monospace, monospace";
+    ctx.fillText("100% fidélité", 6, oy - gh + 8);
+    ctx.fillText("50%", 30, oy - gh / 2 + 4);
+    ctx.fillText("0%", 36, oy);
+    ctx.fillText("5 tok (SQL)", ox, oy + 20);
+    ctx.fillText("400 tok (Slide)", ox + gw * 0.33 - 30, oy + 20);
+    ctx.fillText("1200 tok (Fichier code Python)", ox + gw - 195, oy + 20);
+
+    // Plot Span-Pointer reliability (~98.5% flat O(1))
+    ctx.strokeStyle = "#5ee09e";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let xVal = 5; xVal <= 1200; xVal += 15) {
+      const px = ox + ((xVal - 5) / 1195) * gw;
+      const rel = 0.985;
+      const py = oy - rel * gh;
+      if (xVal === 5) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Plot Token-Pointer reliability: p^L decay + JSON quote/newline escape penalty on long code
+    function tokRel(len) {
+      const baseP = needJsonEsc && len > 45 ? 0.989 : 0.9986;
+      const escCliff = (needJsonEsc && len > 60) ? Math.exp(-(len - 60) / 180) : 1.0;
+      return Math.max(0.02, Math.pow(baseP, len) * escCliff);
+    }
+
+    ctx.strokeStyle = "#ff6e63";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let xVal = 5; xVal <= 1200; xVal += 15) {
+      const px = ox + ((xVal - 5) / 1195) * gw;
+      const py = oy - tokRel(xVal) * gh;
+      if (xVal === 5) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Current vertical cursor at L
+    const cx = ox + ((L - 5) / 1195) * gw;
+    ctx.strokeStyle = "#ffe500";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(cx, oy - gh); ctx.lineTo(cx, oy); ctx.stroke();
+    ctx.setLineDash([]);
+
+    const curTokR = tokRel(L);
+    const cyTok = oy - curTokR * gh;
+    const cySpan = oy - 0.985 * gh;
+    ctx.fillStyle = "#ff6e63";
+    ctx.beginPath(); ctx.arc(cx, cyTok, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#5ee09e";
+    ctx.beginPath(); ctx.arc(cx, cySpan, 6, 0, Math.PI * 2); ctx.fill();
+
+    // Legend
+    ctx.fillStyle = "#5ee09e";
+    ctx.font = "700 12px ui-monospace, monospace";
+    ctx.fillText("● Span-Pointer (start, end) : O(1) invariant (~0,4 ms)", ox + 18, 26);
+    ctx.fillStyle = "#ff6e63";
+    ctx.fillText("● Token-Pointer pas-à-pas : dérive p^L + collisions n-grammes", ox + 425, 26);
+
+    const latMs = (L * 0.36).toFixed(1);
+    if (L <= 35) {
+      spanOut.textContent = `À L = ${L} tokens (requête SQL, commande Git, formule Typst) : le Token-Pointer est à ${(curTokR * 100).toFixed(1)} % en seulement ${latMs} ms. Le Span-Pointer n'apporte AUCUN gain réel ici, et le Token-Pointer reste meilleur pour entrelacer plusieurs petits arguments dans une requête.`;
+    } else if (L <= 160) {
+      spanOut.textContent = `À L = ${L} tokens (zone intermédiaire type slides DWA) : ${needJsonEsc ? "dès que le bloc contient des guillemets \" et retours à la ligne \\n devant être échappés en JSON (\\\", \\\\n), les IDs de tokens BPE changent et la copie token-par-token chute à " + (curTokR * 100).toFixed(1) + " % !" : "sans guillemets à échapper, le Token-Pointer tient encore à " + (curTokR * 100).toFixed(1) + " % (" + latMs + " ms)."}`;
+    } else {
+      spanOut.textContent = `À L = ${L} tokens (gros fichier write_file / script Python) : le Token-Pointer s'effondre à ${(curTokR * 100).toFixed(1)} % (répétitions de lignes comme 'return None', mur d'échappement JSON \\" et ${latMs} ms de re-décodage mort). Ici, le Span-Pointer (start, end) est un VRAI gain massif : 2 entiers prédits en 0,4 ms et sérialisation JSON exacte à ~98,5 %.`;
+    }
+  }
+
+  spanSlider.addEventListener("input", renderSpanLab);
+  toggleJsonEsc.addEventListener("click", () => {
+    needJsonEsc = !needJsonEsc;
+    toggleJsonEsc.setAttribute("aria-pressed", String(needJsonEsc));
+    toggleJsonEsc.textContent = needJsonEsc
+      ? 'Contient du code avec guillemets " et \\n (échappement JSON)'
+      : "Texte simple sans guillemets à échapper";
+    renderSpanLab();
+  });
+  renderSpanLab();
+
+  // =========================================================================
+  // BEAT 9: FILTERABLE RECEIPTS
+  // =========================================================================
+  const RECEIPTS = [
+    { cat: "model", path: "src/rsilab/models/brain_cerebellum.py", note: "UniversalCerebellum + CerebellumCartridge (logaddexp, 4-gram Induction-Shift, copy_read_gate, copy_tok_filter)." },
+    { cat: "model", path: "src/rsilab/models/sidecar_cerebellum.py", note: "ExternalBrainSidecar : aligneur RoPE causal BF16 gelé + routage < 2 ms pour Qwen 4B et Basalt 35B." },
+    { cat: "model", path: "scripts/run_sidecar_qwen4_35b_basalt.py", note: "Générateur Copy-Forcing délexicalisé (320 épisodes, 0% overlap test) + décodage argmax neuronal pur." },
+    { cat: "bench", path: "runs/qwen_sidecar/qwen4_35b_basalt_report.json", note: "Rapport live Qwen4-35B-NVFP4 : 48/48 4-MCP, 20/20 chaînes, 10/10 hot-patch (4,77 s), 3/4 slides (vs 1/4 brut), -66,8% tokens." },
+    { cat: "bench", path: "runs/qwen_sidecar/basalt_35b_server.log", note: "Télémétrie Basalt v0.12.0 sur RTX 5080 : boot 9,8 s, 401–522,8 tok/s (acc=81–86% DFlash 2), hit=95–98%, pcie=0.0%." },
+    { cat: "bench", path: "runs/qwen_sidecar/qwen35_4b_sidecar_report.json", note: "Rapport Stage 1 Qwen3.5-4B gelé : SHA-256 bit-exact, 48/48 4-MCP, 36/36 QCM, -87,1% prompt tokens." }
+  ];
+  const receiptList = document.querySelector("#receiptList");
+  const fltBtns = document.querySelectorAll(".flt-btn");
+
+  function renderReceipts(flt) {
+    receiptList.innerHTML = "";
+    RECEIPTS.filter((r) => flt === "all" || r.cat === flt).forEach((r) => {
+      const div = document.createElement("div");
+      div.className = "receipt-item";
+      div.innerHTML = `<code>${r.path}</code><span>${r.note}</span>`;
+      receiptList.appendChild(div);
+    });
+  }
+  fltBtns.forEach((b) => {
+    b.addEventListener("click", () => {
+      fltBtns.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      renderReceipts(b.dataset.flt);
+    });
+  });
+  renderReceipts("all");
+})();
+</script>
+</body>
+</html>

@@ -16,9 +16,15 @@ dist/
 venv/
 .env
 
-# Data, checkpoints, and experiment outputs (root directories only!)
+# Data, checkpoints, private lab experiments, and local model/release directories
 /data/
 /runs/
+/models/
+/third_party/
+/release/
+/experiments/
+/experiments_private/
+/ROADMAP.md
 /src/rsilab/runs/
 /checkpoints/
 *.bin

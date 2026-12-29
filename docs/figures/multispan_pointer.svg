@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 265" width="780" height="265">
+  <defs>
+    <style>
+      .title { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 12px; font-weight: 700; fill: #0f172a; }
+      .sub   { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 9.8px; font-weight: 700; fill: #1e293b; }
+      .small { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 8.4px; fill: #475569; }
+      .mono  { font-family: "DejaVu Sans Mono", monospace; font-size: 8.4px; font-weight: 700; fill: #0f172a; }
+      .badge { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 8.3px; font-weight: 700; fill: #ffffff; }
+    </style>
+    <marker id="m-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#dc2626"/>
+    </marker>
+    <marker id="m-org" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+    </marker>
+    <marker id="m-blu" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1d4ed8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="780" height="265" rx="6" fill="#ffffff"/>
+  <rect x="6" y="6" width="768" height="253" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="390" y="24" text-anchor="middle" class="title">Why Token-by-Token Copying Fails on Long Code &amp; How Multi-Span Atomic Pointers (v2.4) Solve It</text>
+
+  <!-- ==================== TOP PANEL: WHY TOKEN-BY-TOKEN FAILS (0/15) ==================== -->
+  <rect x="16" y="34" width="748" height="96" rx="5" fill="#fef2f2" stroke="#fca5a5"/>
+  <text x="28" y="49" class="sub" fill="#991b1b">A. What Breaks in Token-by-Token Pointer Copying (v2.2: 0/12 STD-12 &amp; 0/6 XL-6; 1-Span BPE Header: 10/12)</text>
+
+  <rect x="28" y="58" width="118" height="26" rx="3" fill="#dbeafe" stroke="#2563eb"/>
+  <text x="87" y="74" text-anchor="middle" class="mono" fill="#1e3a8a">`kmp_find_all`</text>
+
+  <rect x="156" y="58" width="380" height="26" rx="3" fill="#fee2e2" stroke="#ef4444"/>
+  <text x="346" y="74" text-anchor="middle" class="mono" fill="#991b1b">700–6,000 Tok Code: self.adj ... "kitten" ... `shadow` (×55 repeats!)</text>
+
+  <path d="M 87 84 Q 132 108 195 106" fill="none" stroke="#2563eb" stroke-width="1.3" marker-end="url(#m-blu)"/>
+  <text x="84" y="114" class="small" fill="#1e3a8a">1 × 0.35 (1-char BPE)</text>
+
+  <path d="M 225 84 Q 232 104 218 106" fill="none" stroke="#dc2626" stroke-width="1.3" marker-end="url(#m-red)"/>
+  <path d="M 325 84 Q 282 106 224 106" fill="none" stroke="#dc2626" stroke-width="1.3" marker-end="url(#m-red)"/>
+  <path d="M 445 84 Q 338 110 230 106" fill="none" stroke="#dc2626" stroke-width="1.3" marker-end="url(#m-red)"/>
+  <text x="352" y="117" text-anchor="middle" class="small" font-weight="700" fill="#b91c1c">scatter_add Hijack (50 × 0.008 = 0.40 &gt; 0.35) + BPE Subword Drops</text>
+
+  <rect x="548" y="56" width="204" height="64" rx="4" fill="#ffffff" stroke="#f87171"/>
+  <text x="650" y="72" text-anchor="middle" class="sub" fill="#991b1b">Two Token-Copy Bottlenecks:</text>
+  <text x="557" y="87" class="small">1. 700+ steps → (1−ε)^L → 0% valid JSON</text>
+  <text x="557" y="101" class="small">2. scatter_add sums 50× loop literals</text>
+  <text x="557" y="114" class="small">3. 1-letter BPE subword drop (`k`+`mp`)</text>
+
+  <!-- ==================== BOTTOM PANEL: v2.4 ALL-SPAN POINTER (100% SERIALIZATION) ==================== -->
+  <rect x="16" y="140" width="748" height="110" rx="5" fill="#f0fdf4" stroke="#86efac" stroke-width="1.3"/>
+  <text x="28" y="156" class="sub" fill="#166534">B. Cartridge-LM v2.4 All-Span Solution: Every Argument (`path`, `entry_fn`, `code`) Extracted via &lt;SPAN_k&gt;(s_k*, e_k*)</text>
+
+  <rect x="28" y="165" width="102" height="24" rx="3" fill="#dbeafe" stroke="#2563eb" stroke-width="1.4"/>
+  <text x="79" y="180" text-anchor="middle" class="mono" fill="#1e3a8a">[s₀*..e₀*] path</text>
+
+  <rect x="138" y="165" width="106" height="24" rx="3" fill="#dbeafe" stroke="#2563eb" stroke-width="1.4"/>
+  <text x="191" y="180" text-anchor="middle" class="mono" fill="#1e3a8a">[s₁*..e₁*] symbol</text>
+
+  <rect x="252" y="165" width="66" height="24" rx="3" fill="#fef3c7" stroke="#d97706"/>
+  <text x="285" y="180" text-anchor="middle" class="mono" fill="#92400e">```python</text>
+
+  <rect x="320" y="165" width="202" height="24" rx="3" fill="#ffedd5" stroke="#ea580c" stroke-width="1.6"/>
+  <text x="421" y="180" text-anchor="middle" class="mono" fill="#9a3412">[s₂* ........... e₂*] (up to 6,125 tok)</text>
+
+  <rect x="524" y="165" width="40" height="24" rx="3" fill="#fef3c7" stroke="#d97706"/>
+  <text x="544" y="180" text-anchor="middle" class="mono" fill="#92400e">```</text>
+
+  <!-- Output Action Tape (Always exactly 35 steps!) -->
+  <text x="28" y="226" class="small" font-weight="700" fill="#1e293b">35-Step Tape:</text>
+
+  <rect x="94" y="211" width="60" height="24" rx="3" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="124" y="226" text-anchor="middle" class="mono">{"path":"</text>
+
+  <rect x="158" y="209" width="68" height="28" rx="4" fill="#2563eb"/>
+  <text x="192" y="226" text-anchor="middle" class="badge">&lt;SPAN₀&gt;</text>
+
+  <rect x="230" y="209" width="68" height="28" rx="4" fill="#2563eb"/>
+  <text x="264" y="226" text-anchor="middle" class="badge">&lt;SPAN₁&gt;</text>
+
+  <rect x="302" y="211" width="66" height="24" rx="3" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="335" y="226" text-anchor="middle" class="mono">","code":"</text>
+
+  <rect x="372" y="208" width="122" height="30" rx="4" fill="#ea580c"/>
+  <text x="433" y="221" text-anchor="middle" class="badge">&lt;SPAN₂&gt; (Bracket-Match)</text>
+  <text x="433" y="232" text-anchor="middle" class="badge">Ignores EOF Backticks</text>
+
+  <line x1="184" y1="209" x2="88" y2="191" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#m-blu)"/>
+  <line x1="256" y1="209" x2="195" y2="191" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#m-blu)"/>
+  <line x1="406" y1="208" x2="328" y2="191" stroke="#c2410c" stroke-width="1.8" marker-end="url(#m-org)"/>
+  <line x1="462" y1="208" x2="518" y2="191" stroke="#c2410c" stroke-width="1.8" marker-end="url(#m-org)"/>
+
+  <rect x="498" y="211" width="66" height="24" rx="3" fill="#dcfce7" stroke="#16a34a"/>
+  <text x="531" y="226" text-anchor="middle" class="mono" fill="#166534">"}} + EOS</text>
+
+  <rect x="574" y="162" width="178" height="80" rx="4" fill="#ffffff" stroke="#16a34a" stroke-width="1.3"/>
+  <text x="663" y="177" text-anchor="middle" class="sub" fill="#166534">Why v2.4 Wins (100% Ser.):</text>
+  <text x="582" y="192" class="small">• Fixed 35 steps (~440 ms @ 6.1k tok)</text>
+  <text x="582" y="206" class="small">• 12/12 STD-12 &amp; 6/6 XL-6 lossless</text>
+  <text x="582" y="220" class="small">• Bracket-matched `q_en` rejects</text>
+  <text x="582" y="232" class="small">  internal docstring backticks</text>
+</svg>

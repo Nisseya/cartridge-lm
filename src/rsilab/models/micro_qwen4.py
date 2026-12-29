@@ -865,6 +865,7 @@ class MicroQwen4RamCpu(_MicroQwen4Base):
         self.pkm_n_keys: int = int(cfg.extra.get("pkm_n_keys", 256))
         self.d_mem: int = int(cfg.extra.get("d_mem", 256))
         self.grad_ckpt: bool = bool(cfg.extra.get("gradient_checkpointing", False))
+        self.grad_ckpt_every: int = max(1, int(cfg.extra.get("grad_ckpt_every", 1)))
         self.mtp_weight: float = float(cfg.extra.get("mtp_weight", 0.0))
 
         self.tok_emb = nn.Embedding(cfg.vocab_size, cfg.d_model)
@@ -986,18 +987,29 @@ class MicroQwen4RamCpu(_MicroQwen4Base):
         cos_full, sin_full = self.rope(t, h.dtype)
 
         # Stage 1: Dedicated uninterrupted Householder Exact-WY DeltaNet RAM
-        for blk in self.ram_blocks:
-            if self.grad_ckpt and self.training:
+        for blk_idx, blk in enumerate(self.ram_blocks):
+            if self.grad_ckpt and self.training and (blk_idx % self.grad_ckpt_every == 0):
                 h = grad_checkpoint(blk, h, cos_full, sin_full, use_reentrant=False)
             else:
                 h = blk(h, cos_full, sin_full)
         h_ram = h
 
         pkm_gates: list[torch.Tensor] = []
+        track_routing = (not self.training) and (not torch.compiler.is_compiling())
+        loop_counts = (
+            torch.zeros((input_ids.size(0), t), device=input_ids.device, dtype=torch.float32)
+            if track_routing
+            else None
+        )
+        routed_masks: dict[int, torch.Tensor] = {}
+        routed_gates: dict[int, torch.Tensor] = {}
+
         # Stage 2: Recurrent Asymmetric Cross-MoD CPU (full-seq K/V!)
         for k, cap in enumerate(self.capacity_schedule):
             mod = self.loop_mod[k].to(h.dtype)
             if k == 0 or cap >= 0.999:
+                if loop_counts is not None:
+                    loop_counts.add_(1.0)
                 if k > 0:
                     h = h + self.ram_gates[k].to(h.dtype) * h_ram + self.step_emb.weight[k].to(h.dtype)
                 h = self.cpu_block(h, h, cos_full, sin_full, cos_full, sin_full, q_positions=None, adaln=mod, loop_idx=k)
@@ -1014,6 +1026,13 @@ class MicroQwen4RamCpu(_MicroQwen4Base):
                 _, top_idx = torch.topk(router_logits, k=t_cap, dim=1, sorted=False)
                 top_idx, _ = torch.sort(top_idx, dim=1)
                 sel_weights = torch.sigmoid(torch.gather(router_logits, dim=1, index=top_idx)).unsqueeze(-1).to(h.dtype)
+
+                if loop_counts is not None:
+                    m_k = torch.zeros_like(loop_counts, dtype=torch.bool)
+                    m_k.scatter_(1, top_idx, True)
+                    loop_counts.add_(m_k.to(torch.float32))
+                    routed_masks[k] = m_k
+                    routed_gates[k] = sel_weights.detach().float().reshape(-1)
 
                 idx_exp = top_idx.unsqueeze(-1).expand(-1, -1, self.cfg.d_model)
                 h_sub = torch.gather(h, dim=1, index=idx_exp)
@@ -1049,6 +1068,26 @@ class MicroQwen4RamCpu(_MicroQwen4Base):
         }
         if pkm_gates:
             metrics["pkm_gate"] = torch.stack(pkm_gates).mean()
+        if loop_counts is not None:
+            flat_lc = loop_counts.reshape(-1)
+            q_pts = torch.tensor([0.05, 0.50, 0.95], device=flat_lc.device, dtype=torch.float32)
+            q_lc = torch.quantile(flat_lc, q_pts)
+            metrics["loops_p5"] = float(q_lc[0].item())
+            metrics["loops_p50"] = float(q_lc[1].item())
+            metrics["loops_p95"] = float(q_lc[2].item())
+            metrics["pct_1loop"] = float((flat_lc == 1).float().mean().item() * 100.0)
+            metrics["pct_2loop"] = float((flat_lc == 2).float().mean().item() * 100.0)
+            metrics["pct_3loop"] = float((flat_lc == 3).float().mean().item() * 100.0)
+            if 1 in routed_masks and 2 in routed_masks:
+                metrics["overlap_l2_l3_pct"] = float(
+                    (routed_masks[1] & routed_masks[2]).float().mean().item() * 100.0
+                )
+            for k_idx, g_vec in routed_gates.items():
+                if g_vec.numel() > 0:
+                    qg = torch.quantile(g_vec, q_pts)
+                    metrics[f"gate_l{k_idx + 1}_p5"] = float(qg[0].item())
+                    metrics[f"gate_l{k_idx + 1}_p50"] = float(qg[1].item())
+                    metrics[f"gate_l{k_idx + 1}_p95"] = float(qg[2].item())
 
         out = self._compute_loss_and_output(h, targets, metrics)
         if (

@@ -15,7 +15,7 @@ import torch
 import torch.distributed as dist
 import torch.nn as nn
 from torch.nn.parallel import DistributedDataParallel as DDP
-from torch.utils.data import DataLoader, DistributedSampler
+from torch.utils.data import DataLoader
 
 from rsilab.config import ExperimentConfig
 from rsilab.data import IGNORE_INDEX, build_dataloaders
@@ -24,6 +24,7 @@ from rsilab.engine.muon import (
     cast_muon_params_to_bf16,
     partition_muon_params,
 )
+from rsilab.kernels import convert_linears_to_fp8_rowwise
 from rsilab.models import BaseLM, build_model
 from rsilab.utils import (
     JsonlLogger,
@@ -217,20 +218,23 @@ def train(cfg: ExperimentConfig) -> dict[str, Any]:
     is_ddp, rank, local_rank, world_size = _setup_ddp()
     is_master = rank == 0
 
-    seed_everything(cfg.train.seed + rank)
-    configure_torch_backends(enable_tf32=True)
-    dev_info = resolve_device(f"cuda:{local_rank}" if (is_ddp and torch.cuda.is_available()) else cfg.train.device)
-    autocast_dtype = get_autocast_dtype(cfg.train.precision, dev_info)
-
     resume_ckpt = None
+    resume_step = 0
     if cfg.train.resume_from:
         resume_path = Path(cfg.train.resume_from)
         resume_ckpt = torch.load(resume_path, map_location="cpu", weights_only=False)
+        resume_step = int(resume_ckpt.get("step", 0))
         run_dir = resume_path.parent
         if is_master:
             console.print(f"[bold yellow]Resuming run from:[/bold yellow] {resume_path}")
     else:
         run_dir = make_run_dir(cfg) if is_master else Path(cfg.train.output_dir)
+
+    seed_everything(cfg.train.seed + rank + resume_step * 9973)
+    configure_torch_backends(enable_tf32=True)
+    dev_info = resolve_device(f"cuda:{local_rank}" if (is_ddp and torch.cuda.is_available()) else cfg.train.device)
+    autocast_dtype = get_autocast_dtype(cfg.train.precision, dev_info)
+
     if is_master:
         cfg.save_yaml(run_dir / "config.yaml")
     jsonl = JsonlLogger(run_dir / "metrics.jsonl") if is_master else None
@@ -244,24 +248,23 @@ def train(cfg: ExperimentConfig) -> dict[str, Any]:
         except Exception:
             tb_writer = None
 
+    samples_per_step = cfg.train.batch_size * cfg.train.grad_accum_steps * world_size
+    start_sample = resume_step * samples_per_step
     train_loader, val_loader = build_dataloaders(
         cfg.data,
         vocab_size=cfg.model.vocab_size,
         batch_size=cfg.train.batch_size,
-        seed=cfg.train.seed + rank,
+        seed=cfg.train.seed,
         pin_memory=dev_info.is_cuda,
+        start_sample=start_sample,
+        rank=rank,
+        world_size=world_size,
     )
-    if is_ddp:
-        train_sampler: DistributedSampler = DistributedSampler(
-            train_loader.dataset, num_replicas=world_size, rank=rank, shuffle=True, seed=cfg.train.seed
-        )
-        train_loader = DataLoader(
-            train_loader.dataset,
-            batch_size=cfg.train.batch_size,
-            sampler=train_sampler,
-            num_workers=cfg.data.num_workers,
-            pin_memory=dev_info.is_cuda,
-            drop_last=True,
+    if is_master and resume_step > 0:
+        ds_len = len(train_loader.dataset)  # type: ignore[arg-type]
+        console.print(
+            f"[cyan]ResumableShuffleSampler offset={start_sample % max(1, ds_len):,} / {ds_len:,} "
+            f"(epoch {start_sample // max(1, ds_len)}, step {resume_step}) — zero data replay.[/cyan]"
         )
 
     model: nn.Module = build_model(cfg.model).to(dev_info.device)
@@ -285,6 +288,14 @@ def train(cfg: ExperimentConfig) -> dict[str, Any]:
             console.print(
                 f"[bold cyan]BF16+Stochastic-Rounding Muon enabled:[/bold cyan] "
                 f"BF16 hidden matrices={bf16_n/1e6:.1f}M | FP32 aux (emb/PKM/norm)={fp32_n/1e6:.1f}M"
+            )
+
+    if cfg.train.use_fp8 and dev_info.is_cuda:
+        n_fp8 = convert_linears_to_fp8_rowwise(model, min_dim=1024, use_fast_accum_bwd=False)
+        if is_master:
+            console.print(
+                f"[bold green]Blackwell/Hopper Fused Rowwise FP8 enabled:[/bold green] "
+                f"upgraded {n_fp8} large hidden Linear layers to FP8RowwiseLinear (eval stays BF16)"
             )
 
     if cfg.train.compile_model:

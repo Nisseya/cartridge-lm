@@ -1,98 +1,166 @@
-# Cartridge-LM
+# Cartridge-LM (`v2.4`)
 
-**One Fixed Brain, Swappable 50–73 MB Domain Cartridges — Powered by Householder Exact-WY DeltaNet RAM + Asymmetric Cross-MoD CPU + Semantic PKM**
+**Decoupling Frozen World Brains (`Qwen4-35B`) from Hot-Swappable `2.6 MB` MCP Motor Cartridges**
 
-An experimental LLM architecture and single-GPU high-throughput training stack built from scratch for consumer Blackwell GPUs (**RTX 5080 16 GB VRAM**), pushing **1.0B-parameter training 100% on a single 16 GB GPU** with custom SRAM-resident Triton kernels, unbiased BF16+Stochastic-Rounding Muon, and hot-swappable frozen-brain PKM cartridges (**0.000% forgetting when unplugged**).
+Local tool-augmented LLMs force a single monolithic network—and a single context window—to both **reason about the world** and **memorize rigid tool grammars**. Stuffing dozens of `SKILL.md` manuals burns hundreds of thousands of tokens and still breaks on strict CSS/DSL layouts or `300`-line single-line JSON code escaping; patching internal backbone LoRAs breaks compiled low-bit inference kernels (`NVFP4` on **Basalt**, Metal shaders on **Strata**) and invalidates **100% of the multi-turn KV-cache** every time the active tool changes.
+
+**Cartridge-LM** splits world reasoning and motor tool serialization into two distinct organs connected by a strictly one-way read-only bus:
+- **Organ 1 — Frozen World Brain (`Qwen4-35B-A3B`, `0%` tool docs in prompt)**: stays 100% untouched (`0.0` IQ drift) and preserves **`97.8%` of its multi-turn GPU KV-cache** across mid-session tool switches (`TTFT <= 0.1 s`).
+- **Organ 2 — Universal Motor Cerebellum (`647.8 MB` shared VRAM) + `2.63 MB` `.safetensors` Cartridges**: indexes **`256` MCP tools in `448 KB` of VRAM** (`0.11 ms` routing), hot-swaps any `2.63 MB` tool cartridge from SSD in **`5.7 ms`**, and serializes both structured arguments and `400`-line (`6,125`-token) code payloads in **`35` fixed steps (`~450 ms`)** via **Multi-Span Atomic Pointers `<SPAN_k>(s_k*, e_k*)`**.
+
+<p align="center">
+  <img src="docs/figures/arch_end_to_end.svg" alt="Cartridge-LM End-to-End Topology" width="100%">
+</p>
 
 ---
 
-## Core Architecture (`micro_qwen4_ram_cpu`)
+## Why External Motor Cartridges?
 
-Instead of executing identical dense Transformer layers on every trivial token, **Cartridge-LM** decouples linear-time state maintenance, adaptive-depth reasoning, and swappable cold factual memory:
+### 1. `97.8%` Multi-Turn KV-Cache Invariance Across Tool Switches
+Because Organ 2 sits *downstream* of the World Brain, swapping `sql.safetensors -> codefs.safetensors -> git.safetensors` never alters Brain weights or system-prompt prefixes. Every historical KV block remains bit-exact in GPU memory:
 
-```mermaid
-flowchart LR
-    IN["Tokens + RoPE"] --> RAM["Stage 1: Dedicated Uninterrupted RAM\nN x Householder Exact-WY DeltaNet\nO(T) associative state, beta in (0, 2)"]
-    RAM --> CPU["Stage 2: Asymmetric Cross-MoD CPU (x3 loops)\nRouted Q + SwiGLU + LoRA-Relay\nReads FULL sequence K/V (zero context blindness)"]
-    CPU <--> PKM["Multi-Hop Semantic PKM\n65,536 slots (256x256) O(sqrt K)\nSwappable 51-73 MB Domain Cartridges"]
-    CPU --> CODA["Stage 3: Full-Sequence Readout Coda\nGQA Attention + SwiGLU -> LM Head"]
+<p align="center">
+  <img src="docs/figures/kv_invariance.svg" alt="Multi-Turn KV-Cache Preservation" width="100%">
+</p>
+
+### 2. Inside Organ 2: Tri-Source Cross-Attention & SwiGLU Gate Modulation
+Compressing user requests into fixed latent vectors (`Z_intent`) captures *which* action to take (`88%` routing) but loses exact numbers and file paths (`0%` verbatim recall). Exposing raw context states `H_ctx` alongside `Spec Memory M_p` and `Z_intent` lifts verbatim recall from **`0%` to `100%`**, while Rank-16 SwiGLU Gate LoRAs unlock unseen DSL grammars in **`3–48 s`** of single-GPU compilation:
+
+<p align="center">
+  <img src="docs/figures/cerebellum_block.svg" alt="Inside Organ 2 Motor Cerebellum Block" width="100%">
+</p>
+
+### 3. Multi-Span Atomic Pointers `<SPAN_k>(s_k*, e_k*)` (`v2.4`)
+Copying a `300`-line Python module token-by-token (`v2.2`) suffers $O(L)$ error compounding (`0%` valid JSON) and `scatter_add` frequency hijacking from repeated loop variables; forcing a raw `35B` LLM to escape `200–350` lines of code and docstrings into single-line JSON drops to **`0/6` (`0%`)**. `v2.4` extracts *all* copied arguments (`path`, `entry_fn`, `code`) via ordinal-conditioned, bracket-matched `<SPAN_k>` slices in **`35` fixed decoder steps** up to **`6,125` tokens**:
+
+<p align="center">
+  <img src="docs/figures/multispan_pointer.svg" alt="Multi-Span Atomic Pointers vs Token Copying" width="100%">
+</p>
+
+---
+
+## Live Single-GPU Benchmarks (`1x RTX 5080 16 GB` · `Qwen4-35B-NVFP4` + `6` Real Stdio MCPs)
+
+<p align="center">
+  <img src="docs/figures/benchmark_summary.svg" alt="Live Benchmark Summary" width="100%">
+</p>
+
+| Benchmark Suite (Live Execution) | Raw `Qwen4-35B` / Prior | `Cartridge-LM v2.4` | Key Systems / Architectural Gain |
+| --- | ---: | ---: | --- |
+| **1. Structured 6-MCP Holdouts (`90` tasks)** | `75/90` (`v2.2`) | **`90/90` (`100.0%`)** | **`0` `35B` decode tokens** · `3.1–47.6 s` compile |
+| **2a. `STD-12` Live `35B` Code (`~69` lines)** | `10/12` 1-Span · `0/12` `v2.2` | **`12/12` lossless ser.** (`8/8` valid) | **`35` fixed steps (`453 ms`)** · `0` BPE subword drops |
+| **2b. `XL-6` Multi-Class Code (`195–351` lines)** | **`0/6` Raw `35B` JSON** · `2/6` `v2.3` | **`6/6` ser. / `5/6` E2E** | **`434 ms`** (`100%` of valid `35B` modules up to `3,167` tok) |
+| **2c. `XXL-8` Ultra-Long (`3,807–6,125` tok)** | `0/8` (`1,024`-RoPE `v2.3`) | **`8/8` (`100.0%` E2E)** | **`35` fixed steps (`~467 ms` @ `414` lines)** via Dynamic NTK RoPE |
+| **3. Non-IT Cross-Domain Slides (`12` decks)** | `3/12` `0`-err (`36` CSS errors) | **`11/12` `0`-err (`2` errors)** | **`-67.5%` `35B` tokens** (`30.4k -> 9.9k`) · **`18x` fewer defects** |
+| **4. Adversarial `NO_TOOL` Traps (`20` prompts)** | `16/20` (`v2.3`) | **`20/20` (`100.0%`)** | `10/10` pure LaTeX + `10/10` SQL/Git/Python traps · `0` leak |
+| **5. Chained 6-MCP Workflows & `v2` Hot-Patch** | `0/10` pre-patch | **`30/30` steps · `10/10` `v2`** | **`5.51 s`** surgical `2.63 MB` `typst v2` hot-patch |
+| **6–8. KV-Cache, `256` MCPs & `35B` Retention** | `0.0%` KV (Internal LoRA) | **`97.77%` KV · `0.11 ms`** | **`448 KB` VRAM @ `256` MCPs** · `5.71 ms` SSD swap · `0.0` IQ drift |
+
+### Honest Engineering Scope: When to Use vs. When Not To
+- **Use `Cartridge-LM`** when running local agents with **10–256 MCP tools**, **multi-turn tool switching** (preserving the Brain's KV-cache), **locked low-bit engines** (`NVFP4` CUDA / Apple Silicon Metal), **strict layout/query DSLs** (`Marp/CSS`, `Typst`, `SQL`, `DataOps`), or **150–400+ line code payloads** (`6/6` vs `0/6` single-line JSON).
+- **Keep raw `Qwen4` JSON** if your app only ever calls **one flat 3-key JSON tool on short `< 80`-line payloads** in a single isolated turn (`12/12` AST valid without needing a `648 MB` sidecar).
+- **Keep editorial tone & visual choice in the Brain**: choosing *which* chart fits an implicit dataset (`1/6 -> 5/6`) or writing stylized prose belongs to the `35B` World Brain; MCP APIs should expose typed structural slots rather than raw prose blobs.
+
+---
+
+## Cross-Platform Runtimes (`CUDA` Blackwell `NVFP4` & macOS Apple Silicon `MPS`)
+
+Because `Cartridge-LM` communicates with the World Brain over standard `/v1/chat/completions` and contains **zero mandatory Triton dependency** at runtime, the **exact same `2.63 MB` `.safetensors` Cartridges** run across:
+
+| Platform / Hardware | Recommended Local World-Brain Engine | Sidecar PyTorch Device |
+| --- | --- | --- |
+| **Linux / Windows · NVIDIA Blackwell (`RTX 5080 / 5090 / DGX Spark`)** | **Basalt `v0.12+`** (`Qwen4-35B-A3B-NVFP4`, `~390–500 tok/s`) | `cuda` (`bfloat16`, `647.8 MB` VRAM) |
+| **macOS · Apple Silicon (`M1 / M2 / M3 / M4` Unified Memory)** | **Strata** / **MLX (`mlx_lm.server`)** / **llama.cpp Metal** (`Qwen4`) | `mps` (`Metal` native nilpotent DeltaNet scan, `0` Triton needed) |
+| **Generic Multi-GPU / CPU Server** | **vLLM** / **SGLang** / **llama-server** | `cuda` or `cpu` |
+
+---
+
+## Quickstart
+
+### 1. Install
+```bash
+uv sync          # or: pip install -e .
+cartridge doctor # verifies CUDA / Apple Silicon MPS / CPU & bundle integrity
 ```
 
-### Key Architectural Discoveries Validated Empirically
-1. **Householder Exact-WY Gated DeltaNet (`β ∈ (0, 2)`)**: Fixes missing inter-chunk erase propagation and enables Householder reflections (`eigenvalues ∈ (-1, 1)`), jumping 96-line OOD Sparse-Trace Python state tracking from **30.5% → 71.1% (+40.6 pts)**.
-2. **Decoupled RAM vs. Looped CPU**: Looping DeltaNet weights overwrites its own associative state (`1.05%` MQAR); dedicating uninterrupted DeltaNet RAM layers before a looped attention CPU resolves it completely.
-3. **Asymmetric Cross-MoD**: Standard Mixture-of-Depths causes routed tokens to go blind to unrouted facts (`1.33%` MQAR). Routing only `Q` + `FFN` while attending over the **full sequence `K/V`** yields **95.77% exact recall at `T=4096` (8× OOD)** and **100.0% at 48-line OOD Mini-Python**.
-4. **Swappable Frozen-Brain PKM Cartridges**: Freezing 100% of the backbone (`175.5M` on 203M / `964M` on 1.0B) and training only `model.pkm` produces plug-and-play **51–73 MB BF16 domain cartridges** with **0.000% forgetting when unplugged**.
+### 2. Run Pre-Compiled `Qwen4` Cartridges (`Python` or `CLI`)
+```python
+from cartridge_lm import CartridgeRuntime
 
----
+# Downloads from Hugging Face Hub (or loads local directory) onto `cuda`, `mps` (Mac), or `cpu`
+rt = CartridgeRuntime.from_pretrained("Nisseya/cartridge-lm-qwen4-v2.4", device="auto")
 
-## Verified Benchmarks (Single RTX 5080 16 GB)
+# Direct SQL MCP call (0 Qwen4-35B decode tokens!)
+print(rt.route_and_decode("Calcule la production totale 2025 en TWh pour chaque pays dans `euro_grid.db`."))
 
-### Custom Triton Kernels & Optimizer Stack
-| Component | Baseline | Optimized | Speedup / Precision |
-|---|---:|---:|---|
-| **Exact-WY DeltaNet layer** (`B=8, T=1024, H=16, D=64`) | `15.23 ms` | **`2.68 ms`** | **×5.68** (`tril_unit_inv_64` `3.58e-7` + SRAM `wy_state_scan`, zero graph breaks) |
-| **Single-Pass BF16 Chunked Linear CE** (`V=50,304`) | `51.4 ms` | **`~19 ms`** | Bit-exact loss (`0.00e+00`), zero CPU-GPU sync |
-| **Vectorized `MuonWithAuxAdam`** (`baddbmm` NS-5 + `_fused_adamw_`) | `80.78 ms` | **`49.3 ms`** | **90.8 TFLOP/s** on RTX 5080 Tensor Cores |
-| **203M Compiled Throughput (`T=1024` / `T=2048`)** | `28.5k / 38.7k` | **`41.8k / 49.9k tok/s`** | **+46.6%** (MTP) / **+29.1%**; `T=2048` runs at **95%** of `T=1024` speed |
-| **1.001B Flagship (`muon_bf16_sr`, `T=2048`, 100% GPU)** | OOM (>16 GB) | **`9 900 tok/s`** | **`10.05 GB` VRAM**, zero CPU offload, unbiased Triton IEEE-754 SR (`diff=0.0011` vs FP32) |
-
-### Model Quality & Swappable Cartridges
-- **203M Flagship (`2.065B` tokens, Muon + WSD + MTP)**: `val_loss=2.190` (`PPL=8.94`), FineWeb-Edu `0.970 BPB`, Python `0.498 BPB` (`82.6%` acc), **zero-shot 4× context extrapolation (`T=1024 → 4096`)**: FineWeb `3.126 → 3.100`, Python `0.668 → 0.617`.
-- **Swappable 50.8 MB Frozen-Brain PKM Cartridges** (175.5M brain 100% untouched):
-  - **Python/Chat Cartridge** (6 min): captures **55%** of Full-SFT gain on Python (`1.161 → 0.927`) with **0.000** forgetting unplugged.
-  - **Triton/GPU Kernels Cartridge** (6.8 min, `80k tok/s`): drops held-out Triton/Roofline `val_stage3` from `2.696 → 2.298` (**−33% PPL, +6.0 pts acc**) and improves strict `KernelBench` holdout (`1.025 → 0.984`) with **0.000** forgetting unplugged.
-- **1.001B Flagship (`XL_1b_ram_cpu_kernel5b.yaml`, SmolLM2 `49 152` vocab, `T=2048`)**: Currently training on an extensible multi-shard WSD Stable corpus (`5.37B` curated Python/Triton/arXiv/Math tokens + drop-in shard expansion).
-
----
-
-## Repository Layout
-
-```text
-├── configs/ladder/                 # Reproducible YAML configs (Palier S / L 203M / Flagship 1.0B WSD)
-├── src/rsilab/
-│   ├── kernels/
-│   │   ├── gated_delta_triton.py   # Fused SRAM Triton Exact-WY scan + 64x64 exact triangular inverse
-│   │   └── chunked_ce.py           # Single-pass BF16 Tensor-Core Linear Cross-Entropy
-│   ├── models/
-│   │   ├── micro_qwen4.py          # MicroQwen4RamCpu, Householder DeltaNet, Cross-MoD, SemanticPKMMemory
-│   │   └── ...                     # Baseline GPT, Looped, PKM, TTT, Entropy-Patch, SWA-Hybrid, Diffusion
-│   ├── engine/
-│   │   ├── muon.py                 # Vectorized baddbmm Muon + Triton BF16 Stochastic Rounding + Fused AdamW
-│   │   └── trainer.py              # Single-GPU & DDP trainer, WSD/Cosine, atomic checkpoints, resume/init_from
-│   └── data/memmap.py              # Single-file & extensible MultiShardMemmapDataset
-├── scripts/
-│   ├── train.py                    # Unified training CLI
-│   ├── tokenize_kernel_ds_5b.py    # 24-core Rust SmolLM2 tokenizer with `--append-glob` shard extension
-│   ├── train_triton_pkm_cartridge.py # Frozen-brain 51 MB PKM cartridge trainer & evaluator
-│   ├── serve_monitor.py            # Live training telemetry web UI
-│   └── serve_playground.py         # Interactive multi-checkpoint + Cross-MoD heatmap playground
-└── tests/                          # 46 unit tests (Triton CUDA fwd+bwd parity, Muon SR, multi-shard memmap)
+# Multi-Span O(1) Python Module Serialization (35 fixed steps even on 400-line / 6,000-token modules)
+print(rt.route_and_decode(
+    "Écris le module Python `pkg/text/kmp_search.py` exposant le symbole `kmp_find_all` avec exactement ce code :\n"
+    "```python\ndef kmp_find_all(text: str, pat: str) -> list[int]:\n    return [0]\n```"
+))
 ```
 
----
+Or bind a live Stdio MCP server directly from the CLI:
+```bash
+cartridge run \
+  --bundle Nisseya/cartridge-lm-qwen4-v2.4 \
+  --mcp sql="python -m rsilab.mcps.sql_mcp --dir /tmp/demo_sql" \
+  --prompt "Calcule la production totale 2025 en TWh pour chaque pays dans `euro_grid.db`." \
+  --llm-url http://127.0.0.1:8092/v1
+```
 
-## Quick Start
+### 3. Connect, Analyze & Auto-Compile Any New MCP Server (`< 60 s`)
+`cartridge` connects directly to any Stdio MCP server, introspects `tools/list` JSON schemas, classifies arguments into `<SPAN_k>` slices vs token-copy vs enums, probes read-only health tools, and compiles a portable **`2.63 MB` `.safetensors` Cartridge**:
 
 ```bash
-# 1. Install dependencies (Python 3.12 + uv)
-uv sync
+# 1. Introspect & live-probe any MCP server
+cartridge inspect --mcp "python -m rsilab.mcps.dataops_mcp --dir /tmp/demo_csv" --probe
 
-# 2. Run test suite & linter
-uv run ruff check .
-uv run pytest -q
-
-# 3. Launch 1.0B Flagship on a single 16 GB GPU (BF16+SR Muon, ~10 GB VRAM)
-uv run python scripts/train.py --config configs/ladder/XL_1b_ram_cpu_kernel5b.yaml
-
-# 4. Append new shards anytime during WSD Stable and resume seamlessly
-uv run python scripts/tokenize_kernel_ds_5b.py --append-glob "data/extra/*.jsonl.zst" --target-subdir stage1_foundation
-uv run python scripts/train.py --config configs/ladder/XL_1b_ram_cpu_kernel5b.yaml \
-  --set train.resume_from=runs/flagship_1b/<run_dir>/last.pt
+# 2. Auto-compile into a 2.63 MB BF16 .safetensors cartridge (optionally teacher-guided by local Basalt / Strata)
+cartridge compile \
+  --bundle Nisseya/cartridge-lm-qwen4-v2.4 \
+  --mcp "python -m rsilab.mcps.dataops_mcp --dir /tmp/demo_csv" \
+  --name custom_dataops \
+  --out custom_dataops.safetensors \
+  --llm-url http://127.0.0.1:8092/v1
 ```
 
 ---
+
+## Hugging Face Model Collection (`Model × MCP` Group)
+
+Weights are distributed as pure **BF16 `.safetensors`** (zero Python `pickle`) organized as a **Model × MCP Collection** so tools can be versioned, hot-patched, and shared independently:
+
+- **`Nisseya/cartridge-lm-qwen4-v2.4`** — Universal `v2.4` Sidecar (`sidecar.safetensors`, `tokenizer/`, `config.json`) + default 6-MCP pack (`cartridges/*.safetensors` + `registry.json`).
+- **Individual `2.63 MB` Per-MCP Cartridge Repos**:
+  - `Nisseya/cartridge-qwen4-codefs` (`2.63 MB` · All-Span `M=3` up to `6,125+` tokens)
+  - `Nisseya/cartridge-qwen4-sql` (`2.63 MB` · Multi-table SQLite analytics)
+  - `Nisseya/cartridge-qwen4-git` (`2.63 MB` · Repository branching, status & commits)
+  - `Nisseya/cartridge-qwen4-dataops` (`2.63 MB` · 6-argument CSV aggregation)
+  - `Nisseya/cartridge-qwen4-typst` (`2.63 MB` · Scientific PDF compiler + `5.5 s` `v2` hot-patch)
+  - `Nisseya/cartridge-qwen4-dwa` (`2.63 MB` · Marp / Headless Chromium slide decks)
+
+---
+
+## Repository Structure & Paper
+
+```text
+├── docs/figures/               # Vector architecture, KV-cache, Multi-Span & benchmark SVGs
+├── paper/
+│   ├── cartridge_lm_v24.pdf    # Compiled 5-page technical report
+│   └── paper_handwritten_template.typ # Clean 2-column Typst skeleton for manual authoring
+├── src/cartridge_lm/           # Production cross-platform SDK & CLI (`CUDA`, Mac `MPS`, `CPU`)
+│   ├── checkpoint.py           # Pure BF16 .safetensors Sidecar & 2.63 MB Cartridge I/O
+│   ├── device.py               # Auto device/AMP dispatch (`cuda` -> `mps` -> `cpu`)
+│   ├── mcp_inspector.py        # Live Stdio MCP `tools/list` schema analyzer & safe prober
+│   ├── compiler.py             # Live MCP -> 2.63 MB .safetensors auto-compiler
+│   ├── runtime.py              # Multi-cartridge O(K) router, <SPAN_k> decoder & OpenAI client
+│   └── cli.py                  # `cartridge doctor | inspect | compile | run`
+├── src/rsilab/                 # Core neural modules (`BrainV2`, `UniversalCerebellum`, MCP servers)
+├── examples/quickstart_qwen4.py
+└── tests/
+```
 
 ## License
 
-Released under the **Uncensored Open-AI Source-Available License v1.0 (UOAL-1.0)** — see [LICENSE](LICENSE). Free for individuals, researchers, and open-weights labs; explicitly prohibits use by Anthropic PBC and closed-weights frontier labs that artificially throttle or lock down AI models.
+Released under the **Uncensored Open-AI Copyleft License v1.1 (`UOAL-Copyleft-1.1`)** — see [LICENSE](LICENSE).

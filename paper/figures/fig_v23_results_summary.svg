@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 230" width="780" height="230">
+  <defs>
+    <style>
+      .title { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: #0f172a; }
+      .sub   { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 9.4px; font-weight: 700; fill: #334155; }
+      .small { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 8.2px; fill: #475569; }
+      .mono  { font-family: "DejaVu Sans Mono", monospace; font-size: 8.3px; font-weight: 700; fill: #0f172a; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="780" height="230" rx="6" fill="#ffffff"/>
+
+  <!-- Panel A: Quality & Reliability -->
+  <rect x="6" y="6" width="276" height="218" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="144" y="23" text-anchor="middle" class="title">A. Live Reliability Across Regimes (%)</text>
+  <rect x="16" y="31" width="9" height="8" rx="1.5" fill="#1d4ed8"/>
+  <text x="28" y="38" class="small" font-weight="700">v2.4 All-Span</text>
+  <rect x="98" y="31" width="9" height="8" rx="1.5" fill="#64748b"/>
+  <text x="110" y="38" class="small">v2.3 (1k)</text>
+  <rect x="166" y="31" width="9" height="8" rx="1.5" fill="#dc2626"/>
+  <text x="178" y="38" class="small">Raw 35B</text>
+
+  <!-- Bars (x0=96, max=128px = 100%) -->
+  <text x="91" y="60" text-anchor="end" class="small" font-weight="700">6-MCP (90)</text>
+  <rect x="96" y="50" width="128" height="7" rx="1.5" fill="#1d4ed8"/>
+  <text x="228" y="57" class="mono" fill="#1d4ed8">100%</text>
+  <rect x="96" y="59" width="106.6" height="7" rx="1.5" fill="#64748b"/>
+  <text x="207" y="66" class="mono" fill="#475569">83% (v2.2)</text>
+
+  <text x="91" y="95" text-anchor="end" class="small" font-weight="700">XL-6 E2E</text>
+  <rect x="96" y="82" width="106.6" height="7" rx="1.5" fill="#1d4ed8"/>
+  <text x="207" y="89" class="mono" fill="#1d4ed8">83.3% (6/6 ser)</text>
+  <rect x="96" y="91" width="42.6" height="7" rx="1.5" fill="#64748b"/>
+  <text x="143" y="98" class="mono" fill="#475569">33.3%</text>
+  <rect x="96" y="100" width="2" height="7" rx="1" fill="#dc2626"/>
+  <text x="102" y="107" class="mono" fill="#dc2626">0% (JSON break)</text>
+
+  <text x="91" y="135" text-anchor="end" class="small" font-weight="700">XXL 4k–6k</text>
+  <rect x="96" y="124" width="128" height="7" rx="1.5" fill="#1d4ed8"/>
+  <text x="228" y="131" class="mono" fill="#1d4ed8">100% (8/8)</text>
+  <rect x="96" y="133" width="2" height="7" rx="1" fill="#64748b"/>
+  <text x="102" y="140" class="mono" fill="#475569">0% (&gt;1k RoPE)</text>
+
+  <text x="91" y="171" text-anchor="end" class="small" font-weight="700">NO_TOOL 20</text>
+  <rect x="96" y="160" width="128" height="7" rx="1.5" fill="#1d4ed8"/>
+  <text x="228" y="167" class="mono" fill="#1d4ed8">100%</text>
+  <rect x="96" y="169" width="102.4" height="7" rx="1.5" fill="#64748b"/>
+  <text x="203" y="176" class="mono" fill="#475569">80.0%</text>
+
+  <text x="91" y="206" text-anchor="end" class="small" font-weight="700">KV Hit Swap</text>
+  <rect x="96" y="196" width="125" height="7" rx="1.5" fill="#1d4ed8"/>
+  <text x="225" y="203" class="mono" fill="#1d4ed8">97.8%</text>
+  <rect x="96" y="205" width="2" height="7" rx="1" fill="#dc2626"/>
+  <text x="102" y="212" class="mono" fill="#dc2626">0% (LoRA)</text>
+
+  <!-- Panel B: Token & Defect Reduction on 12 Cross-Domain Slides -->
+  <rect x="290" y="6" width="234" height="218" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="407" y="23" text-anchor="middle" class="title">B. 12 Non-IT Slide Decks (DWA)</text>
+  <text x="407" y="36" text-anchor="middle" class="small">35B Tokens &amp; Chromium Layout Errors</text>
+
+  <rect x="302" y="46" width="210" height="78" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="310" y="61" class="sub">Total 35B Tokens Consumed</text>
+  <text x="310" y="79" class="small">Raw+SKILL</text>
+  <rect x="368" y="70" width="95" height="11" rx="2" fill="#ef4444"/>
+  <text x="467" y="79" class="mono" fill="#b91c1c">30.4k</text>
+  <text x="310" y="98" class="small" font-weight="700">Sidecar</text>
+  <rect x="368" y="89" width="31" height="11" rx="2" fill="#16a34a"/>
+  <text x="404" y="98" class="mono" fill="#15803d">9.9k (−67.5%)</text>
+  <text x="310" y="115" class="small" fill="#15803d">0 tok on SQL/Git/Typst · ~55 tok on Slides</text>
+
+  <rect x="302" y="134" width="210" height="78" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="310" y="149" class="sub">Headless Chromium Errors</text>
+  <text x="310" y="167" class="small">Raw+SKILL</text>
+  <rect x="368" y="158" width="95" height="11" rx="2" fill="#dc2626"/>
+  <text x="467" y="167" class="mono" fill="#b91c1c">36 err</text>
+  <text x="310" y="186" class="small" font-weight="700">Sidecar</text>
+  <rect x="368" y="177" width="6" height="11" rx="2" fill="#1d4ed8"/>
+  <text x="380" y="186" class="mono" fill="#1d4ed8">2 err (18× cleaner)</text>
+  <text x="310" y="203" class="small" fill="#1e3a8a">11/12 zero-error decks vs 3/12 Raw 35B</text>
+
+  <!-- Panel C: K=256 Scaling & 6k NTK-RoPE Horizon -->
+  <rect x="532" y="6" width="242" height="218" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="653" y="23" text-anchor="middle" class="title" font-size="10.8">C. K=256 Scaling &amp; 6k Crossover</text>
+  <text x="653" y="36" text-anchor="middle" class="small">Dynamic NTK RoPE + Head+Tail Trigger</text>
+
+  <rect x="544" y="46" width="218" height="78" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="552" y="60" class="sub">Affordance Index @ K = 4 → 256 MCPs</text>
+  <text x="552" y="76" class="small">• K = 4:   7 KB VRAM   | 0.21 ms route</text>
+  <text x="552" y="90" class="small">• K = 64:  112 KB VRAM | 0.22 ms route</text>
+  <text x="552" y="104" class="mono" fill="#1d4ed8">• K = 256: 448 KB VRAM | 0.11 ms route</text>
+  <text x="552" y="117" class="small" fill="#15803d">Cold SSD mmap → GPU swap: 5.71 ms p50</text>
+
+  <rect x="544" y="134" width="218" height="78" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="552" y="148" class="sub">Multi-Span Code Scaling (35 Fixed Steps)</text>
+  <text x="552" y="164" class="small">• STD-12 (~69 l.): v2.4 12/12 ser. vs 1-Span 10/12</text>
+  <text x="552" y="178" class="small" fill="#15803d">• XL-6 (195–351 l.): v2.4 6/6 ser. vs Raw 0/6!</text>
+  <text x="552" y="192" class="mono" fill="#1d4ed8">• XXL-8 (3.8k–6.1k tok): 8/8 E2E (~467 ms)</text>
+  <text x="552" y="205" class="small">647.8 MB co-resident VRAM on 16 GB GPU</text>
+</svg>

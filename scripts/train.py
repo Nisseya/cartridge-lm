@@ -23,6 +23,7 @@ def main() -> None:
     parser.add_argument(
         "--set",
         nargs="*",
+        action="extend",
         default=[],
         metavar="KEY=VAL",
         help="Dotted config overrides (e.g. train.max_steps=500 model.d_model=512).",

@@ -1,30 +1,34 @@
 [project]
-name = "rsilab"
-version = "0.1.0"
-description = "Open-source language model architecture research laboratory"
+name = "cartridge-lm"
+version = "2.4.0"
+description = "Frozen World Brains + Hot-Swappable 2.6 MB MCP Motor Cartridges (CUDA Basalt NVFP4 & macOS Apple Silicon MPS / Strata)"
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.11,<3.14"
 dependencies = [
-    "torch>=2.7.0",
-    "numpy>=2.0.0",
+    "torch>=2.4.0",
+    "numpy>=1.26.0",
+    "transformers>=4.46.0",
+    "tokenizers>=0.20.0",
+    "huggingface-hub>=0.26.0",
+    "safetensors>=0.4.5",
+    "pyyaml>=6.0.2",
+]
+
+[project.scripts]
+cartridge = "cartridge_lm.cli:main"
+
+[project.optional-dependencies]
+lab = [
     "einops>=0.8.0",
     "datasets>=3.0.0",
-    "transformers>=4.48.0",
-    "tokenizers>=0.21.0",
     "tiktoken>=0.8.0",
-    "huggingface-hub>=0.28.0",
-    "safetensors>=0.5.0",
-    "pyyaml>=6.0.2",
     "rich>=13.9.0",
     "tqdm>=4.67.0",
     "matplotlib>=3.10.0",
     "scipy>=1.14.0",
     "tensorboard>=2.18.0",
-    "ziglang>=0.17.1",
     "zstandard>=0.26.0",
 ]
-
-[project.optional-dependencies]
 dev = [
     "pytest>=8.3.0",
     "ruff>=0.9.0",
@@ -35,7 +39,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/rsilab"]
+packages = ["src/cartridge_lm", "src/rsilab"]
 
 [tool.uv]
 default-groups = ["dev"]

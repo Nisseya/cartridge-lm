@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from torch.utils.data import DataLoader, Dataset
+import torch
+from torch.utils.data import DataLoader, Dataset, Sampler
 
 from rsilab.config import DataConfig
 from rsilab.data.memmap import MemmapTokenDataset, MultiShardMemmapDataset, load_shard_meta
@@ -157,18 +158,73 @@ def build_datasets(
     )
 
 
+class ResumableShuffleSampler(Sampler[int]):
+    """Deterministic epoch-shuffled sampler that resumes at `start_sample` with zero data replay."""
+
+    def __init__(
+        self,
+        num_samples: int,
+        seed: int = 1337,
+        start_sample: int = 0,
+        rank: int = 0,
+        world_size: int = 1,
+    ) -> None:
+        self.num_samples = max(1, int(num_samples))
+        self.seed = int(seed)
+        self.start_sample = max(0, int(start_sample))
+        self.rank = int(rank)
+        self.world_size = max(1, int(world_size))
+        self._iter_count = 0
+
+    def __iter__(self):
+        base_epoch = self.start_sample // self.num_samples
+        if self._iter_count == 0:
+            epoch = base_epoch
+            offset = self.start_sample % self.num_samples
+        else:
+            epoch = base_epoch + self._iter_count
+            offset = 0
+        self._iter_count += 1
+
+        g = torch.Generator()
+        g.manual_seed(self.seed + epoch * 1_000_003)
+        perm = torch.randperm(self.num_samples, generator=g).tolist()
+        sliced = perm[offset:]
+        if self.world_size > 1:
+            sliced = sliced[self.rank :: self.world_size]
+        return iter(sliced)
+
+    def __len__(self) -> int:
+        rem = (
+            self.num_samples - (self.start_sample % self.num_samples)
+            if self._iter_count == 0
+            else self.num_samples
+        )
+        return max(1, rem // self.world_size)
+
+
 def build_dataloaders(
     cfg: DataConfig,
     vocab_size: int,
     batch_size: int,
     seed: int = 1337,
     pin_memory: bool = True,
+    start_sample: int = 0,
+    rank: int = 0,
+    world_size: int = 1,
 ) -> tuple[DataLoader, DataLoader]:
     train_ds, val_ds = build_datasets(cfg, vocab_size=vocab_size, seed=seed)
+    sampler = ResumableShuffleSampler(
+        num_samples=len(train_ds),  # type: ignore[arg-type]
+        seed=seed,
+        start_sample=start_sample,
+        rank=rank,
+        world_size=world_size,
+    )
     train_loader = DataLoader(
         train_ds,
         batch_size=batch_size,
-        shuffle=True,
+        sampler=sampler,
         num_workers=cfg.num_workers,
         pin_memory=pin_memory,
         drop_last=True,
@@ -191,6 +247,7 @@ __all__ = [
     "MQARDataset",
     "ModularReasoningDataset",
     "PointerChasingDataset",
+    "ResumableShuffleSampler",
     "SelectiveCopyDataset",
     "build_dataloaders",
     "build_datasets",

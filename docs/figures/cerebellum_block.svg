@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 285" width="780" height="285">
+  <defs>
+    <style>
+      .title { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 12.2px; font-weight: 700; fill: #0f172a; }
+      .sub   { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 9.8px; font-weight: 700; fill: #1e293b; }
+      .txt   { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 9px; fill: #1e293b; }
+      .small { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 8.3px; fill: #475569; }
+      .mono  { font-family: "DejaVu Sans Mono", monospace; font-size: 8.4px; fill: #0f172a; }
+      .badge { font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif; font-size: 8.4px; font-weight: 700; fill: #ffffff; }
+    </style>
+    <marker id="a-s" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#334155"/>
+    </marker>
+    <marker id="a-o" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+    </marker>
+    <marker id="a-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1d4ed8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="780" height="285" rx="6" fill="#ffffff"/>
+  <rect x="6" y="6" width="768" height="273" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="390" y="24" text-anchor="middle" class="title">Inside Organ 2: Layer-by-Layer Neural Block Diagram &amp; Why All 3 Memory Streams Matter</text>
+
+  <!-- ==================== LEFT: 3 CROSS-ATTENTION MEMORY SOURCES ==================== -->
+  <rect x="16" y="38" width="206" height="230" rx="6" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="119" y="54" text-anchor="middle" class="sub" fill="#0f172a">3 Cross-Attention Memory Inputs</text>
+  <text x="119" y="66" text-anchor="middle" class="small">Concatenated: [M_p ; W_ctx(H_ctx) ; Z]</text>
+
+  <!-- Source 1: Spec Memory M_p -->
+  <rect x="26" y="76" width="186" height="54" rx="4" fill="#ffedd5" stroke="#ea580c" stroke-width="1.4"/>
+  <text x="119" y="91" text-anchor="middle" class="sub" fill="#9a3412">1. Spec Memory M_p (96×512)</text>
+  <text x="119" y="104" text-anchor="middle" class="small" fill="#7c2d12">Role: HOW to format (tool grammar)</text>
+  <text x="119" y="118" text-anchor="middle" class="mono" fill="#9a3412">From 2.62 MB Cartridge φ_p</text>
+
+  <!-- Source 2: Context States H_ctx -->
+  <rect x="26" y="138" width="186" height="60" rx="4" fill="#dbeafe" stroke="#2563eb" stroke-width="1.4"/>
+  <text x="119" y="153" text-anchor="middle" class="sub" fill="#1e3a8a">2. Brain Context H_ctx (T×512)</text>
+  <text x="119" y="166" text-anchor="middle" class="small" fill="#1e3a8a">Role: EXACT numbers, names &amp; code</text>
+  <text x="119" y="179" text-anchor="middle" class="small" fill="#15803d" font-weight="700">Without H_ctx: 0% fact copy!</text>
+  <text x="119" y="191" text-anchor="middle" class="small" fill="#15803d" font-weight="700">With H_ctx: 100% verbatim recall</text>
+
+  <!-- Source 3: Latent Intent Z -->
+  <rect x="26" y="206" width="186" height="52" rx="4" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+  <text x="119" y="221" text-anchor="middle" class="sub">3. Latent Intent Z (16×512)</text>
+  <text x="119" y="234" text-anchor="middle" class="small">Role: WHAT action &amp; layout to pick</text>
+  <text x="119" y="247" text-anchor="middle" class="mono">Compressed command summary</text>
+
+  <!-- ==================== CENTER: 5x DECODER LAYER STACK ==================== -->
+  <rect x="242" y="38" width="276" height="230" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <rect x="242" y="38" width="276" height="20" rx="5" fill="#1d4ed8"/>
+  <text x="380" y="52" text-anchor="middle" class="badge">UNIVERSAL CEREBELLUM BLOCK (× 5 LAYERS, d = 512)</text>
+
+  <!-- Input -->
+  <text x="380" y="73" text-anchor="middle" class="mono">Action Token y_{t-1} → Frozen Emb + W_in</text>
+  <line x1="380" y1="77" x2="380" y2="89" stroke="#334155" stroke-width="1.4" marker-end="url(#a-s)"/>
+
+  <!-- Sub-block 1: Causal Self-Attention -->
+  <rect x="258" y="91" width="154" height="36" rx="4" fill="#ffffff" stroke="#2563eb" stroke-width="1.2"/>
+  <text x="335" y="106" text-anchor="middle" class="sub" fill="#1e3a8a">Causal Self-Attention</text>
+  <text x="335" y="119" text-anchor="middle" class="small">8 Q heads / 2 KV heads + RoPE</text>
+
+  <rect x="418" y="91" width="88" height="36" rx="4" fill="#ffedd5" stroke="#ea580c" stroke-width="1.3"/>
+  <text x="462" y="106" text-anchor="middle" class="mono" fill="#9a3412">+ LoRA r=16</text>
+  <text x="462" y="119" text-anchor="middle" class="small" fill="#9a3412">(Q, K, V, O)</text>
+
+  <line x1="380" y1="127" x2="380" y2="143" stroke="#334155" stroke-width="1.4" marker-end="url(#a-s)"/>
+
+  <!-- Sub-block 2: Tri-Source Cross-Attention -->
+  <rect x="258" y="145" width="154" height="40" rx="4" fill="#ffffff" stroke="#2563eb" stroke-width="1.3"/>
+  <text x="335" y="161" text-anchor="middle" class="sub" fill="#1e3a8a">Tri-Source Cross-Attn</text>
+  <text x="335" y="175" text-anchor="middle" class="small">Reads [M_p ; H_ctx ; Z]</text>
+
+  <rect x="418" y="145" width="88" height="40" rx="4" fill="#ffedd5" stroke="#ea580c" stroke-width="1.3"/>
+  <text x="462" y="161" text-anchor="middle" class="mono" fill="#9a3412">+ LoRA r=16</text>
+  <text x="462" y="175" text-anchor="middle" class="small" fill="#9a3412">(Q, K, V, O)</text>
+
+  <!-- Arrow from Left Memory Box into Cross-Attention -->
+  <line x1="222" y1="165" x2="256" y2="165" stroke="#1d4ed8" stroke-width="2" marker-end="url(#a-b)"/>
+
+  <line x1="380" y1="185" x2="380" y2="201" stroke="#334155" stroke-width="1.4" marker-end="url(#a-s)"/>
+
+  <!-- Sub-block 3: SwiGLU FFN with Gate LoRA -->
+  <rect x="258" y="203" width="154" height="44" rx="4" fill="#ffffff" stroke="#2563eb" stroke-width="1.2"/>
+  <text x="335" y="219" text-anchor="middle" class="sub" fill="#1e3a8a">SwiGLU FFN (d_ff=1408)</text>
+  <text x="335" y="232" text-anchor="middle" class="small">SiLU(W_gate x) ⊙ (W_up x)</text>
+  <text x="335" y="242" text-anchor="middle" class="small">Frozen base: 19.28M params</text>
+
+  <rect x="418" y="203" width="88" height="44" rx="4" fill="#ffedd5" stroke="#ea580c" stroke-width="1.3"/>
+  <text x="462" y="218" text-anchor="middle" class="mono" fill="#9a3412">+ Gate LoRA</text>
+  <text x="462" y="230" text-anchor="middle" class="small" fill="#9a3412">Unlocks unseen</text>
+  <text x="462" y="241" text-anchor="middle" class="small" fill="#9a3412">DSL syntax!</text>
+
+  <!-- ==================== RIGHT: 3-MODE HYBRID OUTPUT HEAD ==================== -->
+  <line x1="518" y1="165" x2="540" y2="165" stroke="#334155" stroke-width="1.8" marker-end="url(#a-s)"/>
+  <text x="529" y="157" text-anchor="middle" class="mono">x_t</text>
+
+  <rect x="544" y="38" width="218" height="230" rx="6" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <rect x="544" y="38" width="218" height="20" rx="5" fill="#b45309"/>
+  <text x="653" y="52" text-anchor="middle" class="badge">3-WAY HYBRID OUTPUT HEAD (v2.4)</text>
+
+  <!-- Mode 1: Vocabulary -->
+  <rect x="556" y="68" width="194" height="52" rx="4" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="653" y="83" text-anchor="middle" class="sub">Mode 1: Schema &amp; DSL Vocab (λ_t)</text>
+  <text x="653" y="96" text-anchor="middle" class="mono">{"tool": "...", "---\nmarp: true"</text>
+  <text x="653" y="109" text-anchor="middle" class="small">Emits structural syntax &amp; CSS directives</text>
+
+  <!-- Mode 2: Token-Pointer -->
+  <rect x="556" y="128" width="194" height="60" rx="4" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.2"/>
+  <text x="653" y="143" text-anchor="middle" class="sub" fill="#1e3a8a">Mode 2: Token Copy (1 − λ_t)</text>
+  <text x="653" y="156" text-anchor="middle" class="mono" font-size="8.0">Copies H_ctx: "4%", "20 M€", "lru.py"</text>
+  <text x="653" y="169" text-anchor="middle" class="small">1..4-gram Induction-Shift + lookahead</text>
+  <text x="653" y="180" text-anchor="middle" class="small">gate stops cleanly before delimiter</text>
+
+  <!-- Mode 3: Atomic Span-Pointer -->
+  <rect x="556" y="196" width="194" height="62" rx="4" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="653" y="211" text-anchor="middle" class="sub" font-size="8.8" fill="#9a3412">Mode 3: Multi-Span &lt;SPAN_k&gt;</text>
+  <text x="653" y="224" text-anchor="middle" class="mono" fill="#9a3412">Extracts args &amp; code up to 6,125 tok!</text>
+  <text x="653" y="237" text-anchor="middle" class="small" fill="#7c2d12">Bilinear start/end boundary match</text>
+  <text x="653" y="249" text-anchor="middle" class="small" fill="#7c2d12">O(1) decode steps · 0 interior errors</text>
+</svg>

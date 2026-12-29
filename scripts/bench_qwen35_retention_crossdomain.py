@@ -32,18 +32,29 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from rsilab.harness.mcp_client import MCPStdioClient, validate_tool_arguments
-from scripts.bench_mcp_dwa import DWA_BIN, _sandbox_guard
-from scripts.bench_qwen35_4b_dwa import (
-    DWA_SKILL_MD,
-    MINIMAL_SYSTEM,
-    MODEL_ID,
-    mcp_tools_to_openai,
-    parse_qwen35_tool_calls,
-)
+
+try:
+    from peft import PeftModel
+    from scripts.bench_mcp_dwa import DWA_BIN, _sandbox_guard
+    from scripts.bench_qwen35_4b_dwa import (
+        DWA_SKILL_MD,
+        MINIMAL_SYSTEM,
+        MODEL_ID,
+        mcp_tools_to_openai,
+        parse_qwen35_tool_calls,
+    )
+except ImportError:
+    PeftModel = None  # type: ignore[assignment,misc]
+    DWA_BIN = None  # type: ignore[assignment]
+    _sandbox_guard = None  # type: ignore[assignment]
+    DWA_SKILL_MD = ""
+    MINIMAL_SYSTEM = ""
+    MODEL_ID = ""
+    mcp_tools_to_openai = None  # type: ignore[assignment]
+    parse_qwen35_tool_calls = None  # type: ignore[assignment]
 
 ADAPTER_DIR = Path("runs/qwen35_4b_mcp/cartridge_dwa_v1")
 OUT_DIR = Path("runs/qwen35_4b_mcp/cross_domain_retention")

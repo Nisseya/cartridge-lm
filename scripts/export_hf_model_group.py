@@ -161,11 +161,71 @@ rt.mount_cartridge("{mcp}.safetensors", name="{mcp}")
 """
 
 
+def _push_prepared_collection(org: str, bundle_dir: Path, per_mcp_root: Path) -> None:
+    from huggingface_hub import HfApi
+
+    api = HfApi()
+    main_id = f"{org}/cartridge-lm-qwen4-v2.4"
+    api.create_repo(repo_id=main_id, repo_type="model", exist_ok=True)
+    api.upload_folder(
+        folder_path=str(bundle_dir),
+        repo_id=main_id,
+        repo_type="model",
+        commit_message="Release Cartridge-LM v2.4 Universal Sidecar + 6 MCP Cartridges (BF16 safetensors)",
+    )
+    print(f"  [HF Uploaded] https://huggingface.co/{main_id}", flush=True)
+    repo_ids = [main_id]
+    for m_name in MCP_ORDER_6:
+        rid = f"{org}/cartridge-qwen4-{m_name}"
+        api.create_repo(repo_id=rid, repo_type="model", exist_ok=True)
+        api.upload_folder(
+            folder_path=str(per_mcp_root / f"cartridge-qwen4-{m_name}"),
+            repo_id=rid,
+            repo_type="model",
+            commit_message=f"Release Cartridge-LM v2.4 `{m_name}` 2.63 MB BF16 MCP Cartridge",
+        )
+        print(f"  [HF Uploaded] https://huggingface.co/{rid}", flush=True)
+        repo_ids.append(rid)
+
+    try:
+        col = api.create_collection(
+            title="Cartridge-LM v2.4 — Qwen4 MCP Motor Cartridges",
+            namespace=org,
+            description=(
+                "Frozen World Brains (Qwen4-35B on Basalt NVFP4 & Strata Mac Metal) + "
+                "Hot-Swappable 2.63 MB BF16 MCP Motor Cartridges (97.8% KV-cache hit, O(1) Multi-Span pointers)."
+            ),
+            exists_ok=True,
+        )
+        existing_ids = {it.item_id for it in (col.items or [])}
+        for rid in repo_ids:
+            if rid not in existing_ids:
+                api.add_collection_item(
+                    collection_slug=col.slug,
+                    item_id=rid,
+                    item_type="model",
+                    exists_ok=True,
+                )
+        print(f"  [HF Collection Ready] https://huggingface.co/collections/{col.slug}", flush=True)
+    except Exception as exc:
+        print(f"  [HF Collection Note] {exc}", flush=True)
+    print(f"Uploaded {len(repo_ids)} repos to Hugging Face under {org}!", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--org", default="Nisseya", help="Hugging Face username or organization for Collection metadata")
-    ap.add_argument("--push", action="store_true", help="Actually push repos + Collection to Hugging Face Hub (requires HF_TOKEN)")
+    ap.add_argument("--push", action="store_true", help="Export and push repos + Collection to Hugging Face Hub (requires write HF_TOKEN)")
+    ap.add_argument("--push-only", action="store_true", help="Push already-exported release/hf_collection without re-exporting tensors")
     args = ap.parse_args()
+
+    bundle_dir = RELEASE_ROOT / "cartridge-lm-qwen4-v2.4"
+    per_mcp_root = RELEASE_ROOT / "per_mcp_repos"
+    if args.push_only:
+        if not (bundle_dir / "sidecar.safetensors").exists():
+            raise FileNotFoundError(f"Exported bundle missing at {bundle_dir}; run without --push-only first.")
+        _push_prepared_collection(args.org, bundle_dir, per_mcp_root)
+        return
 
     sc_pt = V23_BENCH_DIR / "sidecar_v24_6mcp.pt"
     if not sc_pt.exists():
@@ -179,8 +239,6 @@ def main() -> None:
     sidecar.load_state_dict(torch.load(sc_pt, map_location="cpu", weights_only=False), strict=True)
     sidecar.eval()
 
-    bundle_dir = RELEASE_ROOT / "cartridge-lm-qwen4-v2.4"
-    per_mcp_root = RELEASE_ROOT / "per_mcp_repos"
     if RELEASE_ROOT.exists():
         shutil.rmtree(RELEASE_ROOT)
     (bundle_dir / "cartridges").mkdir(parents=True, exist_ok=True)
@@ -272,57 +330,10 @@ def main() -> None:
     )
 
     if args.push:
-        from huggingface_hub import HfApi
-
-        api = HfApi()
-        main_id = f"{args.org}/cartridge-lm-qwen4-v2.4"
-        api.create_repo(repo_id=main_id, repo_type="model", exist_ok=True)
-        api.upload_folder(
-            folder_path=str(bundle_dir),
-            repo_id=main_id,
-            repo_type="model",
-            commit_message="Release Cartridge-LM v2.4 Universal Sidecar + 6 MCP Cartridges (BF16 safetensors)",
-        )
-        print(f"  [HF Uploaded] https://huggingface.co/{main_id}", flush=True)
-        repo_ids = [main_id]
-        for m_name in MCP_ORDER_6:
-            rid = f"{args.org}/cartridge-qwen4-{m_name}"
-            api.create_repo(repo_id=rid, repo_type="model", exist_ok=True)
-            api.upload_folder(
-                folder_path=str(per_mcp_root / f"cartridge-qwen4-{m_name}"),
-                repo_id=rid,
-                repo_type="model",
-                commit_message=f"Release Cartridge-LM v2.4 `{m_name}` 2.63 MB BF16 MCP Cartridge",
-            )
-            print(f"  [HF Uploaded] https://huggingface.co/{rid}", flush=True)
-            repo_ids.append(rid)
-
-        try:
-            col = api.create_collection(
-                title="Cartridge-LM v2.4 — Qwen4 MCP Motor Cartridges",
-                namespace=args.org,
-                description=(
-                    "Frozen World Brains (Qwen4-35B on Basalt NVFP4 & Strata Mac Metal) + "
-                    "Hot-Swappable 2.63 MB BF16 MCP Motor Cartridges (97.8% KV-cache hit, O(1) Multi-Span pointers)."
-                ),
-                exists_ok=True,
-            )
-            existing_ids = {it.item_id for it in (col.items or [])}
-            for rid in repo_ids:
-                if rid not in existing_ids:
-                    api.add_collection_item(
-                        collection_slug=col.slug,
-                        item_id=rid,
-                        item_type="model",
-                        exists_ok=True,
-                    )
-            print(f"  [HF Collection Ready] https://huggingface.co/collections/{col.slug}", flush=True)
-        except Exception as exc:
-            print(f"  [HF Collection Note] {exc}", flush=True)
-        print(f"Uploaded {len(repo_ids)} repos to Hugging Face under {args.org}!", flush=True)
+        _push_prepared_collection(args.org, bundle_dir, per_mcp_root)
     else:
         print(f"\n[Ready Locally — No Outbound Push Executed] Collection prepared in: {RELEASE_ROOT.resolve()}")
-        print(f"To publish to Hugging Face when ready: .venv/bin/python scripts/export_hf_model_group.py --org {args.org} --push")
+        print(f"To publish to Hugging Face when ready: .venv/bin/python scripts/export_hf_model_group.py --org {args.org} --push-only")
 
 
 if __name__ == "__main__":

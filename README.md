@@ -1,6 +1,8 @@
 # Cartridge-LM (`v2.4`)
 
-**Decoupling Frozen World Brains (`Qwen4-35B`) from Hot-Swappable `2.6 MB` MCP Motor Cartridges**
+**Decoupling Frozen World Brains (`Qwen4-35B`) from Sub-Megabyte (`0.92–2.62 MB`) MCP Motor Cartridges**
+
+📄 **[Read the Full Technical Report & Post-Mortem (`docs/TECHNICAL_REPORT.md`)](docs/TECHNICAL_REPORT.md)** · 📑 **[Single-Column PDF (`paper/cartridge_lm_report.pdf`)](paper/cartridge_lm_report.pdf)**
 
 Local tool-augmented LLMs force a single monolithic network—and a single context window—to both **reason about the world** and **memorize rigid tool grammars**. Stuffing dozens of `SKILL.md` manuals burns hundreds of thousands of tokens and still breaks on strict CSS/DSL layouts or `300`-line single-line JSON code escaping; patching internal backbone LoRAs breaks compiled low-bit inference kernels (`NVFP4` on **Basalt**, Metal shaders on **Strata**) and invalidates **100% of the multi-turn KV-cache** every time the active tool changes.
 
@@ -9,40 +11,39 @@ Local tool-augmented LLMs force a single monolithic network—and a single conte
 - **Organ 2 — Universal Motor Cerebellum (`647.8 MB` shared VRAM) + `2.63 MB` `.safetensors` Cartridges**: indexes **`256` MCP tools in `448 KB` of VRAM** (`0.11 ms` routing), hot-swaps any `2.63 MB` tool cartridge from SSD in **`5.7 ms`**, and serializes both structured arguments and `400`-line (`6,125`-token) code payloads in **`35` fixed steps (`~450 ms`)** via **Multi-Span Atomic Pointers `<SPAN_k>(s_k*, e_k*)`**.
 
 <p align="center">
-  <img src="docs/figures/arch_end_to_end.svg" alt="Cartridge-LM End-to-End Topology" width="100%">
+  <img src="docs/figures/v25/fig1_architecture_overview.png" alt="Cartridge-LM End-to-End Topology" width="100%">
 </p>
 
 ---
 
 ## Why External Motor Cartridges?
 
-### 1. `97.8%` Multi-Turn KV-Cache Invariance Across Tool Switches
-Because Organ 2 sits *downstream* of the World Brain, swapping `sql.safetensors -> codefs.safetensors -> git.safetensors` never alters Brain weights or system-prompt prefixes. Every historical KV block remains bit-exact in GPU memory:
-
-<p align="center">
-  <img src="docs/figures/kv_invariance.svg" alt="Multi-Turn KV-Cache Preservation" width="100%">
-</p>
+### 1. `98.5%` Multi-Turn KV-Cache Invariance Across Tool Switches
+Because Organ 2 sits *downstream* of the World Brain, swapping `sql.safetensors -> codefs.safetensors -> git.safetensors` never alters Brain weights or system-prompt prefixes (`Δθ_brain = 0`). Every historical KV block remains bit-exact in GPU memory (`348/350` tool steps across `350` multi-turn sessions with `-1.15 MB` VRAM drift).
 
 ### 2. Inside Organ 2: Tri-Source Cross-Attention & SwiGLU Gate Modulation
 Compressing user requests into fixed latent vectors (`Z_intent`) captures *which* action to take (`88%` routing) but loses exact numbers and file paths (`0%` verbatim recall). Exposing raw context states `H_ctx` alongside `Spec Memory M_p` and `Z_intent` lifts verbatim recall from **`0%` to `100%`**, while Rank-16 SwiGLU Gate LoRAs unlock unseen DSL grammars in **`3–48 s`** of single-GPU compilation:
 
 <p align="center">
-  <img src="docs/figures/cerebellum_block.svg" alt="Inside Organ 2 Motor Cerebellum Block" width="100%">
+  <img src="docs/figures/v25/fig2_cerebellum_circuit.png" alt="Inside Organ 2 Motor Cerebellum Block" width="96%">
 </p>
 
 ### 3. Multi-Span Atomic Pointers `<SPAN_k>(s_k*, e_k*)` (`v2.4`)
 Copying a `300`-line Python module token-by-token (`v2.2`) suffers $O(L)$ error compounding (`0%` valid JSON) and `scatter_add` frequency hijacking from repeated loop variables; forcing a raw `35B` LLM to escape `200–350` lines of code and docstrings into single-line JSON drops to **`0/6` (`0%`)**. `v2.4` extracts *all* copied arguments (`path`, `entry_fn`, `code`) via ordinal-conditioned, bracket-matched `<SPAN_k>` slices in **`35` fixed decoder steps** up to **`6,125` tokens**:
 
 <p align="center">
-  <img src="docs/figures/multispan_pointer.svg" alt="Multi-Span Atomic Pointers vs Token Copying" width="100%">
+  <img src="docs/figures/v25/fig3_multispan_pointer.png" alt="Multi-Span Atomic Pointers vs Token Copying" width="100%">
 </p>
 
 ---
 
-## Live Single-GPU Benchmarks (`1x RTX 5080 16 GB` · `Qwen4-35B-NVFP4` + `6` Real Stdio MCPs)
+## Live Single-GPU Scaling Laws (`1x RTX 5080 16 GB` · `Qwen4-35B-NVFP4` + `6` Real Stdio MCPs)
 
 <p align="center">
-  <img src="docs/figures/benchmark_summary.svg" alt="Live Benchmark Summary" width="100%">
+  <img src="docs/figures/v25/fig4_payload_crossover.png" alt="Payload Crossover and Token Economics (N=150)" width="100%">
+</p>
+<p align="center">
+  <img src="docs/figures/v25/fig5_scaling_and_limits.png" alt="Sample Efficiency, Sub-Megabyte Rank Compression, and Flat Router Scaling Cliff" width="100%">
 </p>
 
 | Benchmark Suite (Live Execution) | Raw `Qwen4-35B` / Prior | `Cartridge-LM v2.4` | Key Systems / Architectural Gain |
@@ -145,10 +146,12 @@ Weights are distributed as pure **BF16 `.safetensors`** (zero Python `pickle`) o
 ## Repository Structure & Paper
 
 ```text
-├── docs/figures/               # Vector architecture, KV-cache, Multi-Span & benchmark SVGs
+├── docs/
+│   ├── TECHNICAL_REPORT.md     # Full mathematical formulation, scaling laws & post-mortem
+│   └── figures/v25/            # Editorial schematics & scientific scaling plots
 ├── paper/
-│   ├── cartridge_lm_v24.pdf    # Compiled 5-page technical report
-│   └── paper_handwritten_template.typ # Clean 2-column Typst skeleton for manual authoring
+│   ├── cartridge_lm_report.pdf # Compiled 6-page single-column technical report
+│   └── cartridge_lm_report.typ # Editable single-column Typst source
 ├── src/cartridge_lm/           # Production cross-platform SDK & CLI (`CUDA`, Mac `MPS`, `CPU`)
 │   ├── checkpoint.py           # Pure BF16 .safetensors Sidecar & 2.63 MB Cartridge I/O
 │   ├── device.py               # Auto device/AMP dispatch (`cuda` -> `mps` -> `cpu`)

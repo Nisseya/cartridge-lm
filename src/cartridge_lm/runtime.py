@@ -58,14 +58,44 @@ def _looks_like_dwa_slide_prompt(prompt: str) -> bool:
     return bool(_DWA_SLIDE_HINT_RE.search(stripped))
 
 
+_INLINE_TAG_CLEAN_RE = re.compile(r"</?[A-Za-z][A-Za-z0-9_-]*(?:\s[^<>]*)?>")
+
+
+def _clean_payload_text(s: str) -> str:
+    txt = re.sub(r"<(?:b|strong)>(.*?)</(?:b|strong)>", r"**\1**", s, flags=re.IGNORECASE)
+    txt = re.sub(r"<br\s*/?>", " ", txt, flags=re.IGNORECASE)
+    txt = _INLINE_TAG_CLEAN_RE.sub(" ", txt)
+    txt = txt.replace("</", "/ ")
+    return " ".join(txt.split())
+
+
 def _canonicalize_r_row(idx_1based: int, inner: str) -> str:
-    cells = [c.strip() for c in inner.strip().strip("|").split("|")]
+    cleaned = _clean_payload_text(inner)
+    stripped = cleaned.strip().strip("|").strip()
+    if "|" in stripped:
+        cells = [c.strip() for c in stripped.split("|")]
+    elif ";" in stripped:
+        cells = [c.strip() for c in stripped.split(";", 1)]
+    elif ":" in stripped:
+        cells = [c.strip() for c in stripped.split(":", 1)]
+    else:
+        cells = [stripped]
+
     if len(cells) >= 2:
-        lbl = re.sub(r"^\d+\.\s*", "", cells[0]).strip()
+        lbl = re.sub(r"^\d+\.\s*", "", cells[0]).replace("|", "/").strip() or f"Série {idx_1based}"
         num_m = re.search(r"[-+]?\d+(?:[.,]\d+)?", cells[1])
-        val = num_m.group(0).replace(",", ".") if num_m else cells[1].strip()
+        val = num_m.group(0).replace(",", ".") if num_m else "0"
         return f"| {idx_1based}. {lbl} | {val} |"
-    return inner.strip()
+
+    raw_one = re.sub(r"^\d+\.\s*", "", stripped).replace("|", "/").strip()
+    nums = list(re.finditer(r"[-+]?\d+(?:[.,]\d+)?", raw_one))
+    if nums:
+        last_m = nums[-1]
+        val = last_m.group(0).replace(",", ".")
+        lbl = (raw_one[: last_m.start()] + raw_one[last_m.end() :]).strip(" ,;:-") or f"Série {idx_1based}"
+        return f"| {idx_1based}. {lbl} | {val} |"
+    lbl = raw_one or f"Série {idx_1based}"
+    return f"| {idx_1based}. {lbl} | 0 |"
 
 
 def _clean_brain_plan_line(raw: str, user_prompt: str = "") -> str:
@@ -91,7 +121,7 @@ def _clean_brain_plan_line(raw: str, user_prompt: str = "") -> str:
     if not st_m or not (t_m or a_m or r_matches):
         return plan
 
-    style_val = st_m.group(1).strip()
+    style_val = _clean_payload_text(st_m.group(1))
     if r_matches and ("chart" not in style_val.lower()):
         # LLM emitted `<R1..Rn>` chart data but accidentally tagged `cols-2` / `cols-3`!
         is_line = bool(_DWA_LINE_HINT_RE.search(user_prompt)) and not bool(
@@ -99,22 +129,29 @@ def _clean_brain_plan_line(raw: str, user_prompt: str = "") -> str:
         )
         style_val = "COURBE chart line" if is_line else "BARRES chart bar"
 
-    fname = (f_m.group(1).strip().strip("`").strip() if f_m else "presentation.md") or "presentation.md"
+    raw_fname = _clean_payload_text(f_m.group(1)) if f_m else ""
+    fname = re.sub(r"[<>`\"'\s]+", "_", raw_fname.strip().strip("`").strip()).strip("_.") or "presentation.md"
     if not fname.endswith(".md"):
         fname = f"{fname}.md"
-    title_inner = (t_m.group(1).strip() if t_m else "# Synthèse") or "# Synthèse"
-    if not title_inner.startswith("#"):
-        title_inner = f"# {title_inner}"
+    if fname == ".md":
+        fname = "presentation.md"
+
+    raw_title = _clean_payload_text(t_m.group(1)).lstrip("#").strip() if t_m else ""
+    title_inner = f"# {raw_title or 'Synthèse'}"
 
     def _norm_bullet(idx_b: int, s: str) -> str:
-        body_b = re.sub(r"^[-*•\s]*\d+\.\s*", "", s.strip())
-        body_b = re.sub(r"^[-*•]\s*", "", body_b).strip()
+        cleaned_b = _clean_payload_text(s)
+        body_b = re.sub(r"^[-*•\s]*\d+\.\s*", "", cleaned_b.strip())
+        body_b = re.sub(r"^[-*•]+\s*", "", body_b).strip()
+        if not body_b:
+            body_b = f"Point clé {idx_b}"
         return f" - {idx_b}. {body_b}"
 
     a_raw = a_m.group(1) if a_m else "Point clé principal"
     b_raw = b_m.group(1) if b_m else "Analyse complémentaire"
     c_raw = c_m.group(1) if c_m else "Impact opérationnel"
-    k_inner = (k_m.group(1).strip() if k_m else title_inner.lstrip("#").strip()) or "Objectif validé"
+    raw_k = _clean_payload_text(k_m.group(1)).lstrip("#").strip() if k_m else ""
+    k_inner = raw_k or title_inner.lstrip("#").strip() or "Objectif validé"
     if not k_inner.lower().startswith("synthèse"):
         k_inner = f"Synthèse : {k_inner}"
 
@@ -137,10 +174,9 @@ _XML_PAYLOAD_SPAN_RE = re.compile(r"<(F|T|A|B|C|K|R\d+)>(.*?)</\1>")
 _XML_LEAK_RE = re.compile(r"</?(?:STYLE|F|T|A|B|C|K|R\d+)\b|</")
 
 
-def _build_xml_payload_start_mask(raw_ctx: str, offs: list[tuple[int, int]], t_ctx: int, device: torch.device) -> torch.Tensor | None:
-    """Formal start-token constraint for `<STYLE>...` plans: spans may ONLY start inside payload tags."""
-    if not raw_ctx.lstrip().startswith("<STYLE>") or not offs:
-        return None
+def _xml_payload_intervals(raw_ctx: str) -> list[tuple[int, int]]:
+    if not raw_ctx.lstrip().startswith("<STYLE>"):
+        return []
     intervals: list[tuple[int, int]] = []
     for m in _XML_PAYLOAD_SPAN_RE.finditer(raw_ctx):
         tag_name = m.group(1)
@@ -155,6 +191,14 @@ def _build_xml_payload_start_mask(raw_ctx: str, offs: list[tuple[int, int]], t_c
                 ca += 1
         if ca < cb:
             intervals.append((ca, cb))
+    return intervals
+
+
+def _build_xml_payload_start_mask(raw_ctx: str, offs: list[tuple[int, int]], t_ctx: int, device: torch.device) -> torch.Tensor | None:
+    """Formal start-token constraint for `<STYLE>...` plans: spans may ONLY start inside payload tags."""
+    if not offs:
+        return None
+    intervals = _xml_payload_intervals(raw_ctx)
     if not intervals:
         return None
 
@@ -166,35 +210,61 @@ def _build_xml_payload_start_mask(raw_ctx: str, offs: list[tuple[int, int]], t_c
     return mask if mask.any() else None
 
 
-def _delimiter_upper_char_bound(raw_ctx: str, st_c: int) -> int | None:
-    """Exact structural upper character bound `e_max(s*)` preventing ANY delimiter/tag crossover."""
+def _resolve_span_char_bounds(
+    raw_ctx: str,
+    oa: int,
+    ob: int,
+    prev_oa: int | None = None,
+) -> tuple[int, int | None]:
+    """Exact character-level `[min_cs, max_ce)` bounds for a BPE start token spanning `[oa, ob)`.
+
+    Handles BPE tokens that straddle opening XML `>` (e.g. `'>\"'`, `\">'\"`, `'>='`) or opening
+    inline backticks (e.g. `` ' `_' `` on Python underscore identifiers like `` `_helper` ``, whether
+    `s_pred` lands on `` ' `_' `` itself or on the immediately following identifier token).
+    """
     n = len(raw_ctx)
-    if st_c <= 0 or st_c >= n:
-        return None
-    prefix = raw_ctx[:st_c]
+    if oa < 0 or oa >= n:
+        return max(0, oa), None
+    ob_eff = max(oa + 1, min(ob, n))
+    prefix = raw_ctx[:oa]
 
     # 1. Triple-backtick fenced code block (`codefs` ```python\n...```): allow `<`, `</`, single `` ` `` inside!
     if prefix.count("```") % 2 == 1:
         close_fence = raw_ctx.rfind("\n```")
-        if close_fence < st_c:
-            close_fence = raw_ctx.find("```", st_c)
-        return close_fence if close_fence >= st_c else None
+        if close_fence < oa:
+            close_fence = raw_ctx.find("```", oa)
+        return oa, (close_fence if close_fence >= oa else None)
 
-    # 2. Inline single-backtick span (`<F>`bilan.md`</F>`, `pkg/a.py`, `fast_add`): cannot cross closing `` ` ``!
-    if raw_ctx[st_c - 1] == "`":
-        close_bt = raw_ctx.find("`", st_c)
-        return close_bt if close_bt >= st_c else None
-
-    # 3. XML payload tag (`<T>...</T>`, `<R1>...</R1>`, `<A>...</A>`, `<K>...</K>`): cannot cross `</TAG>` or `</`!
+    # 2. XML payload tag (`<F>`, `<T>`, `<Rn>`, `<A>`, `<B>`, `<C>`, `<K>`): exact `[ca, cb)` interval!
     if raw_ctx.lstrip().startswith("<STYLE>"):
-        tag_m = re.search(r"<([A-Z][A-Z0-9]*)>[ `]*$", prefix)
-        bounds = [p for p in (
-            raw_ctx.find(f"</{tag_m.group(1)}>", st_c) if tag_m else -1,
-            raw_ctx.find("</", st_c),
-        ) if p >= st_c]
-        return min(bounds) if bounds else None
+        for ca, cb in _xml_payload_intervals(raw_ctx):
+            if oa < cb and ob_eff > ca:
+                return max(oa, ca), cb
 
-    return None
+    # 3. Inline single-backtick span (`pkg/a.py`, `_helper`, `<F>`bilan.md`</F>`): cannot cross closing `` ` ``!
+    if oa > 0 and raw_ctx[oa - 1] == "`":
+        close_bt = raw_ctx.find("`", oa)
+        return oa, (close_bt if close_bt >= oa else None)
+    tok_sub = raw_ctx[oa:ob_eff]
+    if "```" not in tok_sub and "`" in tok_sub and prefix.count("`") % 2 == 0:
+        min_cs = oa + tok_sub.index("`") + 1
+        if min_cs < ob_eff:
+            close_bt = raw_ctx.find("`", min_cs)
+            return min_cs, (close_bt if close_bt >= min_cs else None)
+    if prefix.count("`") % 2 == 1:
+        open_bt = prefix.rfind("`")
+        min_cs = (open_bt + 1) if (prev_oa is not None and prev_oa <= open_bt < oa) else oa
+        close_bt = raw_ctx.find("`", min_cs)
+        return min_cs, (close_bt if close_bt >= min_cs else None)
+
+    return oa, None
+
+
+def _delimiter_upper_char_bound(raw_ctx: str, st_c: int, st_end_c: int | None = None) -> int | None:
+    """Exact structural upper character bound `e_max(s*)` preventing ANY delimiter/tag crossover."""
+    ob = st_end_c if st_end_c is not None else (st_c + 1)
+    _, max_ce = _resolve_span_char_bounds(raw_ctx, st_c, ob)
+    return max_ce
 
 
 def compile_dwa_xml_deterministic(plan: str) -> dict[str, Any] | None:
@@ -482,10 +552,13 @@ def decode_hybrid_greedy_crossplatform(
                             offs_b = offsets_per_b[bi_t]
                             st_t = int(s_pred[k_i].item())
                             if st_t < len(offs_b):
-                                max_ce = _delimiter_upper_char_bound(raw_ctx_texts[bi_t], offs_b[st_t][0])
+                                oa_s, ob_s = offs_b[st_t]
+                                prev_oa = offs_b[st_t - 1][0] if st_t > 0 else None
+                                _, max_ce = _resolve_span_char_bounds(raw_ctx_texts[bi_t], oa_s, ob_s, prev_oa)
                                 if max_ce is not None:
                                     for ti in range(st_t + 1, min(len(offs_b), en_l.size(1))):
-                                        if offs_b[ti][1] > max_ce:
+                                        ta, tb = offs_b[ti]
+                                        if ta >= max_ce or (tb > max_ce and not raw_ctx_texts[bi_t][ta:max_ce].strip()):
                                             en_l[k_i, ti:] = -1e9
                                             break
                 e_pred = en_l.argmax(dim=-1)
@@ -495,8 +568,15 @@ def decode_hybrid_greedy_crossplatform(
                 en_tok = int(e_pred[k_i].item())
                 if raw_ctx_texts is not None and bi_t < len(offsets_per_b) and offsets_per_b[bi_t]:
                     offs = offsets_per_b[bi_t]
-                    st_c = offs[min(st_tok, len(offs) - 1)][0]
+                    clamped_st = min(st_tok, len(offs) - 1)
+                    oa_s, ob_s = offs[clamped_st]
+                    prev_oa = offs[clamped_st - 1][0] if clamped_st > 0 else None
+                    min_cs, max_ce = _resolve_span_char_bounds(raw_ctx_texts[bi_t], oa_s, ob_s, prev_oa)
+                    st_c = min_cs
                     en_c = offs[min(en_tok, len(offs) - 1)][1]
+                    if max_ce is not None:
+                        en_c = min(en_c, max_ce)
+                    en_c = max(st_c, en_c)
                     raw_slice = raw_ctx_texts[bi_t][st_c:en_c].strip("\n")
                     if (
                         st_c > 0

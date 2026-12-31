@@ -140,9 +140,9 @@ def build_git_server(root_dir: Path) -> StdioMCPServer:
 
     def h_tests(args: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
         rp = _safe_repo(root, str(args.get("repo", ".")))
-        env = {**os.environ, "PYTHONPATH": str(rp)}
+        env = {**os.environ, "PYTHONPATH": str(rp), "PYTHONDONTWRITEBYTECODE": "1"}
         r = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+            [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
             cwd=str(rp),
             env=env,
             capture_output=True,

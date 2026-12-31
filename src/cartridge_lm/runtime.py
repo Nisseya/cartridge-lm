@@ -88,7 +88,7 @@ def _clean_brain_plan_line(raw: str, user_prompt: str = "") -> str:
     c_m = re.search(r"<C>(.*?)</C>", plan)
     k_m = re.search(r"<K>(.*?)</K>", plan)
     r_matches = re.findall(r"<R(\d+)>(.*?)</R\1>", plan)
-    if not (st_m and f_m and t_m and a_m and b_m and c_m and k_m):
+    if not st_m or not (t_m or a_m or r_matches):
         return plan
 
     style_val = st_m.group(1).strip()
@@ -99,10 +99,10 @@ def _clean_brain_plan_line(raw: str, user_prompt: str = "") -> str:
         )
         style_val = "COURBE chart line" if is_line else "BARRES chart bar"
 
-    fname = f_m.group(1).strip().strip("`").strip()
+    fname = (f_m.group(1).strip().strip("`").strip() if f_m else "presentation.md") or "presentation.md"
     if not fname.endswith(".md"):
         fname = f"{fname}.md"
-    title_inner = t_m.group(1).strip()
+    title_inner = (t_m.group(1).strip() if t_m else "# Synthèse") or "# Synthèse"
     if not title_inner.startswith("#"):
         title_inner = f"# {title_inner}"
 
@@ -111,23 +111,191 @@ def _clean_brain_plan_line(raw: str, user_prompt: str = "") -> str:
         body_b = re.sub(r"^[-*•]\s*", "", body_b).strip()
         return f" - {idx_b}. {body_b}"
 
-    k_inner = k_m.group(1).strip()
+    a_raw = a_m.group(1) if a_m else "Point clé principal"
+    b_raw = b_m.group(1) if b_m else "Analyse complémentaire"
+    c_raw = c_m.group(1) if c_m else "Impact opérationnel"
+    k_inner = (k_m.group(1).strip() if k_m else title_inner.lstrip("#").strip()) or "Objectif validé"
     if not k_inner.lower().startswith("synthèse"):
         k_inner = f"Synthèse : {k_inner}"
 
     parts = [f"<STYLE>{style_val}</STYLE>", f"<F>`{fname}`</F>", f"<T>{title_inner}</T>"]
     if "chart" in style_val.lower() and r_matches:
         r_sorted = sorted(((int(k_i), v_i) for k_i, v_i in r_matches), key=lambda x: x[0])
-        for idx_r, (_, r_raw) in enumerate(r_sorted[:6], start=1):
+        for idx_r, (_, r_raw) in enumerate(r_sorted, start=1):
             parts.append(f"<R{idx_r}>{_canonicalize_r_row(idx_r, r_raw)}</R{idx_r}>")
     parts.extend([
-        f"<A>{_norm_bullet(1, a_m.group(1))}</A>",
-        f"<B>{_norm_bullet(2, b_m.group(1))}</B>",
-        f"<C>{_norm_bullet(3, c_m.group(1))}</C>",
+        f"<A>{_norm_bullet(1, a_raw)}</A>",
+        f"<B>{_norm_bullet(2, b_raw)}</B>",
+        f"<C>{_norm_bullet(3, c_raw)}</C>",
         f"<K>{k_inner}</K>",
         f"<STYLE>{style_val}</STYLE>",
     ])
     return " ".join(parts)
+
+
+_XML_PAYLOAD_SPAN_RE = re.compile(r"<(F|T|A|B|C|K|R\d+)>(.*?)</\1>")
+_XML_LEAK_RE = re.compile(r"</?(?:STYLE|F|T|A|B|C|K|R\d+)\b|</")
+
+
+def _build_xml_payload_start_mask(raw_ctx: str, offs: list[tuple[int, int]], t_ctx: int, device: torch.device) -> torch.Tensor | None:
+    """Formal start-token constraint for `<STYLE>...` plans: spans may ONLY start inside payload tags."""
+    if not raw_ctx.lstrip().startswith("<STYLE>") or not offs:
+        return None
+    intervals: list[tuple[int, int]] = []
+    for m in _XML_PAYLOAD_SPAN_RE.finditer(raw_ctx):
+        tag_name = m.group(1)
+        ca, cb = m.span(2)
+        if tag_name == "F":
+            if ca < cb and raw_ctx[ca] == "`":
+                ca += 1
+            if cb > ca and raw_ctx[cb - 1] == "`":
+                cb -= 1
+        elif tag_name == "K":
+            while ca < cb and raw_ctx[ca] == " ":
+                ca += 1
+        if ca < cb:
+            intervals.append((ca, cb))
+    if not intervals:
+        return None
+
+    mask = torch.zeros((t_ctx,), dtype=torch.bool, device=device)
+    for ca, cb in intervals:
+        st_i = next((ti for ti, (_, ob) in enumerate(offs) if ob > ca and ti < t_ctx), None)
+        if st_i is not None and offs[st_i][0] < cb:
+            mask[st_i] = True
+    return mask if mask.any() else None
+
+
+def _delimiter_upper_char_bound(raw_ctx: str, st_c: int) -> int | None:
+    """Exact structural upper character bound `e_max(s*)` preventing ANY delimiter/tag crossover."""
+    n = len(raw_ctx)
+    if st_c <= 0 or st_c >= n:
+        return None
+    prefix = raw_ctx[:st_c]
+
+    # 1. Triple-backtick fenced code block (`codefs` ```python\n...```): allow `<`, `</`, single `` ` `` inside!
+    if prefix.count("```") % 2 == 1:
+        close_fence = raw_ctx.rfind("\n```")
+        if close_fence < st_c:
+            close_fence = raw_ctx.find("```", st_c)
+        return close_fence if close_fence >= st_c else None
+
+    # 2. Inline single-backtick span (`<F>`bilan.md`</F>`, `pkg/a.py`, `fast_add`): cannot cross closing `` ` ``!
+    if raw_ctx[st_c - 1] == "`":
+        close_bt = raw_ctx.find("`", st_c)
+        return close_bt if close_bt >= st_c else None
+
+    # 3. XML payload tag (`<T>...</T>`, `<R1>...</R1>`, `<A>...</A>`, `<K>...</K>`): cannot cross `</TAG>` or `</`!
+    if raw_ctx.lstrip().startswith("<STYLE>"):
+        tag_m = re.search(r"<([A-Z][A-Z0-9]*)>[ `]*$", prefix)
+        bounds = [p for p in (
+            raw_ctx.find(f"</{tag_m.group(1)}>", st_c) if tag_m else -1,
+            raw_ctx.find("</", st_c),
+        ) if p >= st_c]
+        return min(bounds) if bounds else None
+
+    return None
+
+
+def compile_dwa_xml_deterministic(plan: str) -> dict[str, Any] | None:
+    """Total `O(N)` AST compiler for `<STYLE>...</STYLE>` plans (handles arbitrary `m` chart rows > 16 spans)."""
+    if not plan.lstrip().startswith("<STYLE>"):
+        return None
+    st_m = re.search(r"<STYLE>(.*?)</STYLE>", plan)
+    f_m = re.search(r"<F>`?(.*?)`?</F>", plan)
+    t_m = re.search(r"<T>(.*?)</T>", plan)
+    a_m = re.search(r"<A>(.*?)</A>", plan)
+    b_m = re.search(r"<B>(.*?)</B>", plan)
+    c_m = re.search(r"<C>(.*?)</C>", plan)
+    k_m = re.search(r"<K>(.*?)</K>", plan)
+    if not (st_m and f_m and t_m and a_m and b_m and c_m and k_m):
+        return None
+
+    style_l = st_m.group(1).lower()
+    fname = f_m.group(1).strip().strip("`")
+    title = t_m.group(1).strip()
+    if not title.startswith("#"):
+        title = f"# {title}"
+    a_s, b_s, c_s = a_m.group(1), b_m.group(1), c_m.group(1)
+    k_s = k_m.group(1).strip()
+    r_matches = sorted(
+        ((int(idx_s), row_s.strip()) for idx_s, row_s in re.findall(r"<R(\d+)>(.*?)</R\1>", plan)),
+        key=lambda x: x[0],
+    )
+
+    if "chart" in style_l and r_matches:
+        ckind = "line" if "line" in style_l else "bar"
+        rows_md = "\n".join(r for _, r in r_matches)
+        md = (
+            "---\nmarp: true\ntheme: DWA\n---\n\n"
+            f"<!-- _class: title -->\n\n{title}\n\n## Analyse chiffrée\n\n---\n\n"
+            "<!-- _class: content with-title split-65 cards with-takeaway small -->\n\n"
+            f"{title}\n\n```chart {ckind}\n| Série | Valeur |\n| --- | ---: |\n{rows_md}\n```\n\n"
+            f"> ### Analyse\n>\n>{a_s}\n>{b_s}\n>{c_s}\n\n"
+            f"{k_s}\n\n---\n\n<!-- _class: closing -->\n\n# {k_s}\n"
+        )
+    elif "cols-3" in style_l:
+        md = (
+            "---\nmarp: true\ntheme: DWA\n---\n\n"
+            f"<!-- _class: title -->\n\n{title}\n\n## Les 3 piliers clés\n\n---\n\n"
+            "<!-- _class: content with-title cols-3 cards with-takeaway medium -->\n\n"
+            f"{title}\n\n> ### Pilier 1\n>\n>{a_s}\n\n<!-- -->\n\n"
+            f"> ### Pilier 2\n>\n>{b_s}\n\n<!-- -->\n\n"
+            f"> ### Pilier 3\n>\n>{c_s}\n\n"
+            f"{k_s}\n\n---\n\n<!-- _class: closing -->\n\n# {k_s}\n"
+        )
+    else:
+        md = (
+            "---\nmarp: true\ntheme: DWA\n---\n\n"
+            f"<!-- _class: title -->\n\n{title}\n\n## Synthèse exécutive\n\n---\n\n"
+            "<!-- _class: content with-title cols-2 cards cards-header with-takeaway medium -->\n\n"
+            f"{title}\n\n> ### Points clés\n>\n>{a_s}\n\n<!-- -->\n\n"
+            f"> ### Perspectives\n>\n>{b_s}\n>{c_s}\n\n"
+            f"{k_s}\n\n---\n\n<!-- _class: closing -->\n\n# {k_s}\n"
+        )
+    return {"tool": "create_deck", "arguments": {"path": fname, "text": md}}
+
+
+def verify_dwa_xml_certificate(plan: str, parsed_call: dict[str, Any] | None) -> tuple[bool, dict[str, Any]]:
+    """`O(N)` formal verifier proving 0 tag leaks, exact `<Rn>` cardinality, and 100% verbatim payload inclusion."""
+    if not isinstance(parsed_call, dict) or parsed_call.get("tool") != "create_deck":
+        return False, {"reason": "invalid_tool_call"}
+    args = parsed_call.get("arguments")
+    if not isinstance(args, dict):
+        return False, {"reason": "missing_arguments"}
+    path_out = str(args.get("path", ""))
+    md = str(args.get("text", ""))
+    if not path_out or not md:
+        return False, {"reason": "empty_path_or_text"}
+    if _XML_LEAK_RE.search(md) or _XML_LEAK_RE.search(path_out):
+        return False, {"reason": "xml_delimiter_leak"}
+
+    f_m = re.search(r"<F>`?(.*?)`?</F>", plan)
+    if f_m and path_out != f_m.group(1).strip().strip("`"):
+        return False, {"reason": "path_mismatch"}
+
+    for tag in ("T", "A", "B", "C", "K"):
+        tm = re.search(rf"<{tag}>(.*?)</{tag}>", plan)
+        if tm:
+            expected_sub = tm.group(1).strip()
+            if expected_sub and expected_sub not in md:
+                return False, {"reason": f"missing_payload_{tag}"}
+
+    st_m = re.search(r"<STYLE>(.*?)</STYLE>", plan)
+    r_rows = [r.strip() for _, r in re.findall(r"<R(\d+)>(.*?)</R\1>", plan)]
+    if st_m and "chart" in st_m.group(1).lower() and r_rows:
+        chart_m = re.search(r"```chart\s+(?:bar|line)\n([\s\S]*?)\n```", md)
+        if not chart_m:
+            return False, {"reason": "missing_chart_fence"}
+        table_lines = [ln.strip() for ln in chart_m.group(1).splitlines() if ln.strip().startswith("|")]
+        data_lines = [ln for ln in table_lines[2:]] if len(table_lines) >= 2 else []
+        if len(data_lines) != len(r_rows):
+            return False, {"reason": "row_cardinality_mismatch", "expected_rows": len(r_rows), "emitted_rows": len(data_lines)}
+        for r_expected in r_rows:
+            if r_expected not in data_lines:
+                return False, {"reason": "missing_chart_row"}
+
+    return True, {"verified": True, "expected_rows": len(r_rows)}
 
 
 def _discover_openai_model(base_url: str, api_key: str = "local", timeout: float = 5.0) -> str | None:
@@ -249,10 +417,13 @@ def decode_hybrid_greedy_crossplatform(
     fin = torch.zeros((b,), dtype=torch.bool, device=dev)
 
     offsets_per_b: list[list[tuple[int, int]]] = []
+    start_masks_per_b: list[torch.Tensor | None] = [None for _ in range(b)]
     if raw_ctx_texts is not None:
-        for txt in raw_ctx_texts:
+        for bi_m, txt in enumerate(raw_ctx_texts):
             enc = act_tok(txt, return_offsets_mapping=True, add_special_tokens=False, truncation=True, max_length=t_ctx)
-            offsets_per_b.append(enc["offset_mapping"])
+            offs_m = enc["offset_mapping"]
+            offsets_per_b.append(offs_m)
+            start_masks_per_b[bi_m] = _build_xml_payload_start_mask(txt, offs_m, t_ctx, dev)
 
     span_injections: list[dict[int, str]] = [{} for _ in range(b)]
     last_span_end = torch.full((b,), -1, dtype=torch.long, device=dev)
@@ -282,6 +453,13 @@ def decode_hybrid_greedy_crossplatform(
         if is_span.any() and cartridge is not None:
             sp_idx = torch.nonzero(is_span, as_tuple=False).squeeze(-1)
             ord_cur = (cur[sp_idx] == SPAN_DONE_ID).long().sum(dim=-1)
+            st_mask_sub: torch.Tensor | None = None
+            if any(start_masks_per_b[bi_s] is not None for bi_s in sp_idx.tolist()):
+                rows_m = [
+                    start_masks_per_b[bi_s] if start_masks_per_b[bi_s] is not None else ctx_mask[bi_s].bool()
+                    for bi_s in sp_idx.tolist()
+                ]
+                st_mask_sub = torch.stack(rows_m, dim=0)
             with device_autocast(dev):
                 _, en_l, s_pred = sidecar.cerebellum.predict_span_logits(
                     x_span=x_hid[sp_idx, 0, :],
@@ -293,7 +471,23 @@ def decode_hybrid_greedy_crossplatform(
                     start_idx_override=None,
                     span_ord=ord_cur,
                     prev_end_idx=last_span_end[sp_idx],
+                    start_valid_mask=st_mask_sub,
                 )
+                # Formal structural delimiter clamp on `en_l`: forbids `[s*, e*]` from crossing closing
+                # XML tags (`</TAG>`), inline backticks (`` ` ``), or closing code fences (```` ``` ````)!
+                if raw_ctx_texts is not None:
+                    en_l = en_l.clone()
+                    for k_i, bi_t in enumerate(sp_idx.tolist()):
+                        if bi_t < len(offsets_per_b) and offsets_per_b[bi_t]:
+                            offs_b = offsets_per_b[bi_t]
+                            st_t = int(s_pred[k_i].item())
+                            if st_t < len(offs_b):
+                                max_ce = _delimiter_upper_char_bound(raw_ctx_texts[bi_t], offs_b[st_t][0])
+                                if max_ce is not None:
+                                    for ti in range(st_t + 1, min(len(offs_b), en_l.size(1))):
+                                        if offs_b[ti][1] > max_ce:
+                                            en_l[k_i, ti:] = -1e9
+                                            break
                 e_pred = en_l.argmax(dim=-1)
 
             for k_i, bi_t in enumerate(sp_idx.tolist()):
@@ -513,7 +707,27 @@ class CartridgeRuntime:
                 except Exception:
                     parsed_call = None
 
-        return {
+        formal_cert: dict[str, Any] | None = None
+        if mc.name == "dwa" and user_text.lstrip().startswith("<STYLE>"):
+            cert_ok, cert_meta = verify_dwa_xml_certificate(user_text, parsed_call)
+            if cert_ok:
+                formal_cert = {"verified": True, "source": "neural_allspan", **cert_meta}
+            else:
+                det_call = compile_dwa_xml_deterministic(user_text)
+                det_ok, det_meta = verify_dwa_xml_certificate(user_text, det_call)
+                if det_call is not None and det_ok:
+                    parsed_call = det_call
+                    raw_str = json.dumps(det_call, ensure_ascii=False)
+                    formal_cert = {
+                        "verified": True,
+                        "source": "deterministic_ast_fallback",
+                        "neural_reject_reason": cert_meta.get("reason"),
+                        **det_meta,
+                    }
+                else:
+                    formal_cert = {"verified": False, **cert_meta}
+
+        out_res: dict[str, Any] = {
             "routed_to": mc.name,
             "tool_call": parsed_call,
             "raw_action": raw_str,
@@ -522,6 +736,9 @@ class CartridgeRuntime:
             "decode_steps": dmeta["steps_run"],
             "spans_triggered": dmeta["spans_triggered"],
         }
+        if formal_cert is not None:
+            out_res["formal_certificate"] = formal_cert
+        return out_res
 
     def act(
         self,

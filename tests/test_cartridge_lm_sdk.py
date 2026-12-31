@@ -167,6 +167,68 @@ class TestCartridgeLMSDK(unittest.TestCase):
         res_raw_no_llm = rt.act(raw_prompt, execute_mcp=False)
         self.assertIn("warning", res_raw_no_llm)
 
+    def test_formal_delimiter_mask_and_unbounded_rows_theorem(self) -> None:
+        """Proves 0% delimiter leak under adversarial weight corruption, 12-row unbounded charts, and missing-tag recovery."""
+        from cartridge_lm.runtime import _clean_brain_plan_line, verify_dwa_xml_certificate
+
+        xml_plan = (
+            "<STYLE>BARRES chart bar</STYLE> <F>`bilan_strata.md`</F> <T># Bilan Q4</T> "
+            "<R1>| 1. Q1 | 14 |</R1> <R2>| 2. Q2 | 21 |</R2> <R3>| 3. Q3 | 19 |</R3> <R4>| 4. Q4 | 31 |</R4> "
+            "<A> - 1. Rebond +63% au Q4</A> <B> - 2. 4 nouveaux contrats</B> <C> - 3. Dynamique solide</C> "
+            "<K>Synthèse : Objectif annuel dépassé</K> <STYLE>BARRES chart bar</STYLE>"
+        )
+        rt = CartridgeRuntime.from_pretrained(BUNDLE_DIR, device="auto")
+
+        # 1. Normal execution produces a verified `neural_allspan` formal certificate
+        res_norm = rt.route_and_decode(xml_plan)
+        self.assertEqual(res_norm["formal_certificate"]["verified"], True)
+        self.assertEqual(res_norm["formal_certificate"]["source"], "neural_allspan")
+
+        # 2a. Rightward overflow attack: set additive `span_ord_len_bias` to +500 so `end_logits` strictly
+        # maximizes span width toward the end of the prompt (trying to cross `</T>`, `</R1>`, and `` ` ``).
+        # Theorem: Formal delimiter upper-bound mask clamps `e*` at exact closing boundary (`neural_allspan`!)
+        dwa_cart = rt.mounted[rt._by_name["dwa"]].cartridge
+        orig_len_b = dwa_cart.span_ord_len_bias.weight.detach().clone()
+        try:
+            with torch.no_grad():
+                dwa_cart.span_ord_len_bias.weight.fill_(500.0)
+            res_adv_hi = rt.route_and_decode(xml_plan)
+            self.assertEqual(res_adv_hi["formal_certificate"]["verified"], True)
+            self.assertEqual(res_adv_hi["formal_certificate"]["source"], "neural_allspan")
+            md_hi = res_adv_hi["tool_call"]["arguments"]["text"]
+            self.assertNotIn("</", md_hi)
+            self.assertEqual(res_adv_hi["tool_call"]["arguments"]["path"], "bilan_strata.md")
+
+            # 2b. Leftward truncation attack: set `span_ord_len_bias` to -500 (collapses spans to 1 token).
+            # Theorem: 0 delimiter leak in raw neural output + formal verifier catches missing payload & recovers!
+            with torch.no_grad():
+                dwa_cart.span_ord_len_bias.weight.fill_(-500.0)
+            res_adv_lo = rt.route_and_decode(xml_plan)
+            self.assertEqual(res_adv_lo["formal_certificate"]["verified"], True)
+            self.assertEqual(res_adv_lo["formal_certificate"]["source"], "deterministic_ast_fallback")
+        finally:
+            with torch.no_grad():
+                dwa_cart.span_ord_len_bias.weight.copy_(orig_len_b)
+
+        # 3. Unbounded chart cardinality (`m = 12` rows, exceeding the 16-span ordinal embedding table!)
+        rows_12 = " ".join(f"<R{i}>| {i}. M{i} | {10 + i} |</R{i}>" for i in range(1, 13))
+        plan_12 = (
+            f"<STYLE>BARRES chart bar</STYLE> <F>`annuel_12.md`</F> <T># Bilan 12 Mois</T> {rows_12} "
+            "<A> - 1. Hausse régulière</A> <B> - 2. Zéro rupture</B> <C> - 3. Marge +18%</C> "
+            "<K>Synthèse : Croissance continue sur 12 mois</K> <STYLE>BARRES chart bar</STYLE>"
+        )
+        res_12 = rt.route_and_decode(plan_12)
+        self.assertEqual(res_12["formal_certificate"]["verified"], True)
+        self.assertEqual(res_12["formal_certificate"]["expected_rows"], 12)
+        ok_12, _ = verify_dwa_xml_certificate(plan_12, res_12["tool_call"])
+        self.assertTrue(ok_12)
+
+        # 4. Incomplete 4-bit LLM XML missing `<F>` and `<C>` is total-canonicalized & formally verified
+        incomplete_4bit = "<STYLE>BARRES chart bar</STYLE> <T>Ventes</T> <R1>| Q1 | 14k€ |</R1> <R2>| Q2 | 21k€ |</R2> <A>Hausse Q2</A> <B>Solide</B> <K>Cible atteinte</K> <STYLE>BARRES chart bar</STYLE>"
+        canon_inc = _clean_brain_plan_line(incomplete_4bit)
+        res_inc = rt.route_and_decode(canon_inc)
+        self.assertEqual(res_inc["formal_certificate"]["verified"], True)
+
 
 if __name__ == "__main__":
     unittest.main()

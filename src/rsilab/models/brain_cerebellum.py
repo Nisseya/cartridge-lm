@@ -1188,6 +1188,7 @@ class UniversalCerebellum(nn.Module):
         start_idx_override: torch.Tensor | None = None,  # [N_sp] ground-truth s* at train time
         span_ord: torch.Tensor | None = None,      # [N_sp] causal count of prior SPAN_DONE_ID tokens
         prev_end_idx: torch.Tensor | None = None,  # [N_sp] token index e* of preceding span (-1 if first)
+        start_valid_mask: torch.Tensor | None = None,  # [N_sp, T_ctx] formal structural start constraint
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """v2.3/v2.4 Bilinear Atomic Span-Pointer `(start_logits, end_logits, s_chosen)` with multi-span ordinal slot."""
         n_sp, t_ctx = ctx_input_ids.shape
@@ -1246,7 +1247,10 @@ class UniversalCerebellum(nn.Module):
             ) * has_prev.unsqueeze(-1).float()
             w_cur = cartridge.span_cursor_proj(xs).float()
             start_logits = start_logits + (w_cur.unsqueeze(1) * cur_basis).sum(dim=-1)
-        start_logits = start_logits.masked_fill(~vmask, -1e9)
+        eff_start_mask = vmask if start_valid_mask is None else (vmask & start_valid_mask.bool())
+        has_any_valid = eff_start_mask.any(dim=-1, keepdim=True)
+        eff_start_mask = torch.where(has_any_valid, eff_start_mask, vmask)
+        start_logits = start_logits.masked_fill(~eff_start_mask, -1e9)
 
         s_chosen = start_idx_override.clamp(0, t_ctx - 1) if start_idx_override is not None else start_logits.argmax(dim=-1)
         ar = torch.arange(n_sp, device=xs.device)

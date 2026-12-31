@@ -9,8 +9,10 @@ local World Brain (`Basalt`, `Strata`, `MLX`, `vLLM`, `llama.cpp`) with `0%` too
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +31,50 @@ from rsilab.models.brain_cerebellum import SPAN_DONE_ID, SPAN_OPEN_ID, Cerebellu
 
 EOS_ID = 0
 BOS_ACT_ID = 1
+
+SYS_PLAN_DWA_V2 = (
+    "Résume la demande de slides en UNE SEULE LIGNE XML compacte (zéro retour à la ligne, <= 8 mots par balise, <= 10 mots dans <K>, "
+    "en gardant les mots-clés, sigles et chiffres EXACTS de l'utilisateur). Termine obligatoirement par la même balise <STYLE> qu'au début.\n"
+    "Styles : <STYLE>DEUX CARTES cols-2</STYLE> | <STYLE>TROIS COLONNES cols-3</STYLE> | <STYLE>COURBE chart line</STYLE> | <STYLE>BARRES chart bar</STYLE>.\n"
+    "Préfixes OBLIGATOIRES : <A> - 1. ... | <B> - 2. ... | <C> - 3. ... | <K>Synthèse : ... | et pour tout graphique <R1>| 1. Label | Val |</R1> <R2>| 2. Label | Val |</R2> ...\n"
+    "Ex 1 : <STYLE>DEUX CARTES cols-2</STYLE> <F>`note.md`</F> <T># Sujet A-B</T> <A> - 1. Atout principal</A> <B> - 2. Risque et limite</B> <C> - 3. Bénéfice ciblé</C> <K>Synthèse : Sujet A-B sous contrôle strict</K> <STYLE>DEUX CARTES cols-2</STYLE>\n"
+    "Ex 2 : <STYLE>COURBE chart line</STYLE> <F>`taux.md`</F> <T># Taux 2018–2021</T> <R1>| 1. 2018 | 1.9 |</R1> <R2>| 2. 2019 | 4.5 |</R2> <R3>| 3. 2020 | 3.1 |</R3> <R4>| 4. 2021 | 2.0 |</R4> <A> - 1. Pic observé en 2019</A> <B> - 2. Action banque centrale</B> <C> - 3. Retour vers 2.0%</C> <K>Synthèse : Stabilisation durable à 2.0%</K> <STYLE>COURBE chart line</STYLE>"
+)
+
+_DWA_SLIDE_HINT_RE = re.compile(
+    r"\b(slides?|diapos?|diapositives?|présentations?|presentations?|deck|pptx|marp|powerpoint)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_dwa_slide_prompt(prompt: str) -> bool:
+    stripped = prompt.lstrip()
+    if stripped.startswith("<STYLE>"):
+        return False
+    return bool(_DWA_SLIDE_HINT_RE.search(stripped))
+
+
+def _clean_brain_plan_line(raw: str) -> str:
+    txt = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+    txt = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", txt)
+    txt = re.sub(r"\s*```$", "", txt)
+    one_line = " ".join(txt.splitlines()).strip()
+    m = re.search(r"<STYLE>.*</STYLE>", one_line)
+    return m.group(0).strip() if m else one_line
+
+
+def _discover_openai_model(base_url: str, api_key: str = "local", timeout: float = 5.0) -> str | None:
+    try:
+        url = base_url.rstrip("/") + "/models"
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {api_key}"}, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        models = data.get("data") or []
+        if models and isinstance(models[0], dict) and models[0].get("id"):
+            return str(models[0]["id"])
+    except Exception:
+        return None
+    return None
 
 
 @dataclass
@@ -51,38 +97,62 @@ class RouteDecision:
 def openai_compatible_chat(
     messages: list[dict[str, str]],
     base_url: str = "http://127.0.0.1:8092/v1",
-    model: str = "qwen4",
+    model: str = "auto",
     max_tokens: int = 512,
     temperature: float = 0.0,
     api_key: str = "local",
     timeout: float = 120.0,
+    disable_thinking: bool = False,
 ) -> dict[str, Any]:
     """Zero-dependency OpenAI `/v1/chat/completions` client (`Basalt`, `Strata`, `MLX`, `vLLM`, `llama.cpp`)."""
+    resolved_model = model
+    if not resolved_model or resolved_model == "auto":
+        resolved_model = _discover_openai_model(base_url, api_key=api_key) or "qwen4"
+
     url = base_url.rstrip("/") + "/chat/completions"
-    payload = {
-        "model": model,
-        "messages": messages,
-        "max_tokens": max_tokens,
-        "temperature": temperature,
-        "stream": False,
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-        },
-        method="POST",
-    )
-    t0 = time.perf_counter()
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = json.loads(resp.read().decode("utf-8"))
-    elapsed_s = max(1e-6, time.perf_counter() - t0)
+
+    def _post(m_name: str, with_no_think: bool) -> tuple[dict[str, Any], float]:
+        payload: dict[str, Any] = {
+            "model": m_name,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": False,
+        }
+        if with_no_think:
+            payload["reasoning_effort"] = "none"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+        t0 = time.perf_counter()
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8")), max(1e-6, time.perf_counter() - t0)
+
+    try:
+        body, elapsed_s = _post(resolved_model, disable_thinking)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (400, 404, 422):
+            fallback = _discover_openai_model(base_url, api_key=api_key)
+            if fallback and fallback != resolved_model:
+                resolved_model = fallback
+            try:
+                body, elapsed_s = _post(resolved_model, False)
+            except Exception:
+                raise exc from None
+        else:
+            raise
+
     content = body["choices"][0]["message"].get("content") or ""
     usage = body.get("usage") or {}
     comp_toks = int(usage.get("completion_tokens", 0))
     return {
+        "model": resolved_model,
         "content": content,
         "prompt_tokens": int(usage.get("prompt_tokens", 0)),
         "completion_tokens": comp_toks,
@@ -381,11 +451,54 @@ class CartridgeRuntime:
         prompt: str,
         execute_mcp: bool = True,
         llm_url: str | None = None,
-        llm_model: str = "qwen4",
+        llm_model: str = "auto",
         force_mcp: str | None = None,
     ) -> dict[str, Any]:
-        """End-to-end execution: route -> (direct Brain reply if `NO_TOOL`, else Cartridge tool call -> live MCP)."""
-        res = self.route_and_decode(prompt, force_mcp=force_mcp)
+        """End-to-end execution: route -> (2-stage Brain XML plan for `dwa` v2.4 when `--llm-url` is set) -> Cartridge -> live MCP."""
+        effective_prompt = prompt
+        brain_plan_meta: dict[str, Any] | None = None
+        dwa_warning: str | None = None
+
+        needs_dwa_plan = (
+            "dwa" in self._by_name
+            and not prompt.lstrip().startswith("<STYLE>")
+            and (force_mcp == "dwa" or (force_mcp is None and _looks_like_dwa_slide_prompt(prompt)))
+        )
+        if needs_dwa_plan:
+            if llm_url:
+                plan_out = openai_compatible_chat(
+                    [
+                        {"role": "system", "content": SYS_PLAN_DWA_V2},
+                        {"role": "user", "content": prompt},
+                    ],
+                    base_url=llm_url,
+                    model=llm_model,
+                    max_tokens=512,
+                    temperature=0.0,
+                    disable_thinking=True,
+                )
+                cleaned_plan = _clean_brain_plan_line(plan_out["content"])
+                if cleaned_plan.startswith("<STYLE>"):
+                    effective_prompt = cleaned_plan
+                brain_plan_meta = {
+                    "plan": cleaned_plan,
+                    "model": plan_out.get("model"),
+                    "prompt_tokens": plan_out.get("prompt_tokens"),
+                    "completion_tokens": plan_out.get("completion_tokens"),
+                    "latency_ms": plan_out.get("latency_ms"),
+                }
+            else:
+                dwa_warning = (
+                    "Cartridge `dwa` v2.4 expects a 1-line `<STYLE>...</STYLE>` XML plan "
+                    "(pass `--llm-url` for automatic 2-stage Brain planning, or pass the XML plan directly)."
+                )
+
+        res = self.route_and_decode(effective_prompt, force_mcp=force_mcp)
+        if brain_plan_meta is not None:
+            res["brain_plan"] = brain_plan_meta
+        if dwa_warning is not None:
+            res["warning"] = dwa_warning
+
         if res["routed_to"] == "NO_TOOL":
             if llm_url:
                 inv = ", ".join(m.name for m in self.mounted)

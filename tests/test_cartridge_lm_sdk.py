@@ -11,7 +11,12 @@ from pathlib import Path
 
 import torch
 
-from cartridge_lm import CartridgeRuntime, compile_mcp_cartridge, inspect_mcp_server, load_sidecar_safetensors
+from cartridge_lm import (
+    CartridgeRuntime,
+    compile_mcp_cartridge,
+    inspect_mcp_server,
+    load_sidecar_safetensors,
+)
 
 BUNDLE_DIR = Path("release/hf_collection/cartridge-lm-qwen4-v2.4")
 
@@ -108,6 +113,31 @@ class TestCartridgeLMSDK(unittest.TestCase):
             self.assertAlmostEqual(float(manifest["size_mb"]), 2.63, delta=0.15)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_dwa_xml_plan_routing_and_helpers(self) -> None:
+        """Verifies DWA v2.4 XML plan routing + `<think>` stripping + raw-prompt warning without `--llm-url`."""
+        from cartridge_lm.runtime import _clean_brain_plan_line, _looks_like_dwa_slide_prompt
+
+        raw_prompt = "Crée bilan_strata.md (2 slides) : ventes Q1=14k€, Q2=21k€, Q3=19k€, Q4=31k€. Exporte .pptx."
+        xml_plan = (
+            "<STYLE>BARRES chart bar</STYLE> <F>`bilan_strata.md`</F> <T># Bilan Q4</T> "
+            "<R1>| 1. Q1 | 14 |</R1> <R2>| 2. Q2 | 21 |</R2> <R3>| 3. Q3 | 19 |</R3> <R4>| 4. Q4 | 31 |</R4> "
+            "<A> - 1. Rebond +63% au Q4</A> <B> - 2. 4 nouveaux contrats</B> <C> - 3. Dynamique solide</C> "
+            "<K>Synthèse : Objectif annuel dépassé</K> <STYLE>BARRES chart bar</STYLE>"
+        )
+        self.assertTrue(_looks_like_dwa_slide_prompt(raw_prompt))
+        self.assertFalse(_looks_like_dwa_slide_prompt(xml_plan))
+        self.assertEqual(_clean_brain_plan_line(f"<think>raisonnement</think>\n```\n{xml_plan}\n```"), xml_plan)
+
+        rt = CartridgeRuntime.from_pretrained(BUNDLE_DIR, device="auto")
+        res_xml = rt.act(xml_plan, execute_mcp=False)
+        self.assertEqual(res_xml["routed_to"], "dwa")
+        self.assertIsNotNone(res_xml["tool_call"])
+        self.assertEqual(res_xml["tool_call"]["tool"], "create_deck")
+        self.assertEqual(res_xml["tool_call"]["arguments"]["path"], "bilan_strata.md")
+
+        res_raw_no_llm = rt.act(raw_prompt, execute_mcp=False)
+        self.assertIn("warning", res_raw_no_llm)
 
 
 if __name__ == "__main__":

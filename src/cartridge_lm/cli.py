@@ -117,7 +117,7 @@ def main() -> None:
     p_cmp.add_argument("--episodes", type=int, default=120)
     p_cmp.add_argument("--device", default="auto")
     p_cmp.add_argument("--llm-url", default=None, help="Optional OpenAI-compatible teacher URL (Basalt / Strata / vLLM)")
-    p_cmp.add_argument("--llm-model", default="qwen4")
+    p_cmp.add_argument("--llm-model", default="auto")
     p_cmp.add_argument("--no-probe", action="store_true")
     p_cmp.set_defaults(func=_cmd_compile)
 
@@ -128,7 +128,7 @@ def main() -> None:
     p_run.add_argument("--prompt", required=True)
     p_run.add_argument("--device", default="auto")
     p_run.add_argument("--llm-url", default=None, help="Optional OpenAI-compatible Brain URL (Basalt / Strata / vLLM)")
-    p_run.add_argument("--llm-model", default="qwen4")
+    p_run.add_argument("--llm-model", default="auto")
     p_run.add_argument("--force-mcp", default=None)
     p_run.add_argument("--dry-run", action="store_true", help="Synthesize tool call JSON without invoking Stdio server")
     p_run.set_defaults(func=_cmd_run)

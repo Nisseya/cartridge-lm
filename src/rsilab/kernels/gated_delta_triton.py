@@ -153,10 +153,11 @@ def delta_state_scan_op(u: torch.Tensor, decay: torch.Tensor) -> torch.Tensor:
     s_out = torch.empty_like(u)
 
     if not u.is_cuda:
-        s = torch.zeros((bh, d, d), device=u.device, dtype=torch.float32)
-        for c in range(n_chunks):
-            s_out[:, c] = s.to(u.dtype)
-            s = decay_f[:, c].view(bh, 1, 1) * s + u[:, c].float()
+        with torch.amp.autocast(device_type=u.device.type, enabled=False):
+            s = torch.zeros((bh, d, d), device=u.device, dtype=torch.float32)
+            for c in range(n_chunks):
+                s_out[:, c] = s.to(u.dtype)
+                s = decay_f[:, c].view(bh, 1, 1) * s + u[:, c].float()
         return s_out
 
     block_i = 32 if d >= 32 else 16
@@ -390,12 +391,13 @@ def wy_state_scan_op(
     v_new = torch.empty_like(u)
 
     if not u.is_cuda or d > 128 or c_len > 128:
-        s = torch.zeros((bh, d, d), device=u.device, dtype=torch.float32)
-        for c in range(n_chunks):
-            s_out[:, c] = s.to(u.dtype)
-            vn = u[:, c].float() - torch.matmul(w[:, c].float(), s)
-            v_new[:, c] = vn.to(u.dtype)
-            s = decay_f[:, c].view(bh, 1, 1) * s + torch.matmul(k_tail[:, c].float().transpose(-1, -2), vn)
+        with torch.amp.autocast(device_type=u.device.type, enabled=False):
+            s = torch.zeros((bh, d, d), device=u.device, dtype=torch.float32)
+            for c in range(n_chunks):
+                s_out[:, c] = s.to(u.dtype)
+                vn = u[:, c].float() - torch.matmul(w[:, c].float(), s)
+                v_new[:, c] = vn.to(u.dtype)
+                s = decay_f[:, c].view(bh, 1, 1) * s + torch.matmul(k_tail[:, c].float().transpose(-1, -2), vn)
         return s_out, v_new
 
     block_c = _next_pow2(c_len)
@@ -718,27 +720,30 @@ def exact_wy_gated_delta_rule(
         u_b, w_b = sol_cat.split(d, dim=-1)
     elif q.device.type == "mps" and c_len <= 64:
         # Exact 6-matmul nilpotent Neumann power doubling on Apple Silicon Metal (`L^64 == 0` identically;
-        # avoids unsupported `aten::linalg_solve_triangular` on MPS while staying 100% on Metal GPU!).
-        eye = torch.eye(c_len, device=q.device, dtype=torch.float32)
-        a_inv = eye - l_mat
-        l_pow = torch.matmul(l_mat, l_mat)
-        step_p = 2
-        while step_p < c_len:
-            a_inv = torch.matmul(a_inv, eye + l_pow)
-            step_p *= 2
-            if step_p < c_len:
-                l_pow = torch.matmul(l_pow, l_pow)
-        rhs_u = vc_b.float() * bc.unsqueeze(-1)
-        rhs_w = kc_b.float() * (bc * head_decay).unsqueeze(-1)
-        sol_cat = torch.matmul(a_inv, torch.cat([rhs_u, rhs_w], dim=-1)).to(work_dtype)
-        u_b, w_b = sol_cat.split(d, dim=-1)
+        # disable MPS autocast here so all 6 squarings run in strict IEEE FP32 matching CUDA Triton!).
+        with torch.amp.autocast(device_type="mps", enabled=False):
+            l_f = l_mat.float()
+            eye = torch.eye(c_len, device=q.device, dtype=torch.float32)
+            a_inv = eye - l_f
+            l_pow = torch.matmul(l_f, l_f)
+            step_p = 2
+            while step_p < c_len:
+                a_inv = torch.matmul(a_inv, eye + l_pow)
+                step_p *= 2
+                if step_p < c_len:
+                    l_pow = torch.matmul(l_pow, l_pow)
+            rhs_u = vc_b.float() * bc.unsqueeze(-1)
+            rhs_w = kc_b.float() * (bc * head_decay).unsqueeze(-1)
+            sol_cat = torch.matmul(a_inv, torch.cat([rhs_u, rhs_w], dim=-1))
+        u_b, w_b = sol_cat.to(work_dtype).split(d, dim=-1)
     else:
-        eye = torch.eye(c_len, device=q.device, dtype=torch.float32)
-        rhs_u = vc_b.float() * bc.unsqueeze(-1)
-        rhs_w = kc_b.float() * (bc * head_decay).unsqueeze(-1)
-        sol_cat = torch.linalg.solve_triangular(
-            eye + l_mat, torch.cat([rhs_u, rhs_w], dim=-1), upper=False, unitriangular=True
-        )
+        with torch.amp.autocast(device_type=q.device.type, enabled=False):
+            eye = torch.eye(c_len, device=q.device, dtype=torch.float32)
+            rhs_u = vc_b.float() * bc.unsqueeze(-1)
+            rhs_w = kc_b.float() * (bc * head_decay).unsqueeze(-1)
+            sol_cat = torch.linalg.solve_triangular(
+                eye + l_mat.float(), torch.cat([rhs_u, rhs_w], dim=-1), upper=False, unitriangular=True
+            )
         u_all, w_all = sol_cat.split(d, dim=-1)
         u_b = u_all.to(work_dtype)
         w_b = w_all.to(work_dtype)

@@ -35,16 +35,20 @@ BOS_ACT_ID = 1
 SYS_PLAN_DWA_V2 = (
     "Résume la demande de slides en UNE SEULE LIGNE XML compacte (zéro retour à la ligne, <= 8 mots par balise, <= 10 mots dans <K>, "
     "en gardant les mots-clés, sigles et chiffres EXACTS de l'utilisateur). Termine obligatoirement par la même balise <STYLE> qu'au début.\n"
-    "Styles : <STYLE>DEUX CARTES cols-2</STYLE> | <STYLE>TROIS COLONNES cols-3</STYLE> | <STYLE>COURBE chart line</STYLE> | <STYLE>BARRES chart bar</STYLE>.\n"
-    "Préfixes OBLIGATOIRES : <A> - 1. ... | <B> - 2. ... | <C> - 3. ... | <K>Synthèse : ... | et pour tout graphique <R1>| 1. Label | Val |</R1> <R2>| 2. Label | Val |</R2> ...\n"
-    "Ex 1 : <STYLE>DEUX CARTES cols-2</STYLE> <F>`note.md`</F> <T># Sujet A-B</T> <A> - 1. Atout principal</A> <B> - 2. Risque et limite</B> <C> - 3. Bénéfice ciblé</C> <K>Synthèse : Sujet A-B sous contrôle strict</K> <STYLE>DEUX CARTES cols-2</STYLE>\n"
-    "Ex 2 : <STYLE>COURBE chart line</STYLE> <F>`taux.md`</F> <T># Taux 2018–2021</T> <R1>| 1. 2018 | 1.9 |</R1> <R2>| 2. 2019 | 4.5 |</R2> <R3>| 3. 2020 | 3.1 |</R3> <R4>| 4. 2021 | 2.0 |</R4> <A> - 1. Pic observé en 2019</A> <B> - 2. Action banque centrale</B> <C> - 3. Retour vers 2.0%</C> <K>Synthèse : Stabilisation durable à 2.0%</K> <STYLE>COURBE chart line</STYLE>"
+    "Choix du style : dès qu'il y a >= 3 valeurs numériques à tracer, choisis OBLIGATOIREMENT <STYLE>BARRES chart bar</STYLE> (catégories, trimestres Q1..Q4, sources) "
+    "ou <STYLE>COURBE chart line</STYLE> (série temporelle annuelle), JAMAIS cols-2/cols-3. Mets UNIQUEMENT le nombre pur (sans unité k€/%/ms) dans la 2e colonne de <Rn>.\n"
+    "Ordre STRICT des balises : <STYLE>...</STYLE> <F>`fichier.md`</F> <T># Titre</T> [<R1>| 1. Label | Nombre |</R1> ... AVANT <A>] <A> - 1. ...</A> <B> - 2. ...</B> <C> - 3. ...</C> <K>Synthèse : ...</K> <STYLE>...</STYLE>\n"
+    "Ex 1 (2 cartes) : <STYLE>DEUX CARTES cols-2</STYLE> <F>`note.md`</F> <T># Sujet A-B</T> <A> - 1. Atout principal</A> <B> - 2. Risque et limite</B> <C> - 3. Bénéfice ciblé</C> <K>Synthèse : Sujet A-B sous contrôle strict</K> <STYLE>DEUX CARTES cols-2</STYLE>\n"
+    "Ex 2 (3 colonnes) : <STYLE>TROIS COLONNES cols-3</STYLE> <F>`cadre.md`</F> <T># Cadre 3 Piliers</T> <A> - 1. Pilier légal</A> <B> - 2. Droits garantis</B> <C> - 3. Notification 72h</C> <K>Synthèse : Conformité stricte exigée</K> <STYLE>TROIS COLONNES cols-3</STYLE>\n"
+    "Ex 3 (courbe) : <STYLE>COURBE chart line</STYLE> <F>`taux.md`</F> <T># Taux 2018–2021</T> <R1>| 1. 2018 | 1.9 |</R1> <R2>| 2. 2019 | 4.5 |</R2> <R3>| 3. 2020 | 3.1 |</R3> <R4>| 4. 2021 | 2.0 |</R4> <A> - 1. Pic observé en 2019</A> <B> - 2. Action banque centrale</B> <C> - 3. Retour vers 2.0%</C> <K>Synthèse : Stabilisation durable à 2.0%</K> <STYLE>COURBE chart line</STYLE>\n"
+    "Ex 4 (barres) : <STYLE>BARRES chart bar</STYLE> <F>`ventes.md`</F> <T># Ventes Annuelles</T> <R1>| 1. Q1 | 14 |</R1> <R2>| 2. Q2 | 21 |</R2> <R3>| 3. Q3 | 19 |</R3> <R4>| 4. Q4 | 31 |</R4> <A> - 1. Accélération +63% au Q4</A> <B> - 2. Dynamique commerciale</B> <C> - 3. Hausse grands comptes</C> <K>Synthèse : Objectif annuel dépassé</K> <STYLE>BARRES chart bar</STYLE>"
 )
 
 _DWA_SLIDE_HINT_RE = re.compile(
     r"\b(slides?|diapos?|diapositives?|présentations?|presentations?|deck|pptx|marp|powerpoint)\b",
     re.IGNORECASE,
 )
+_DWA_LINE_HINT_RE = re.compile(r"\b(courbe|line|évolution|evolution|trajectoire|20\d{2})\b", re.IGNORECASE)
 
 
 def _looks_like_dwa_slide_prompt(prompt: str) -> bool:
@@ -54,13 +58,76 @@ def _looks_like_dwa_slide_prompt(prompt: str) -> bool:
     return bool(_DWA_SLIDE_HINT_RE.search(stripped))
 
 
-def _clean_brain_plan_line(raw: str) -> str:
+def _canonicalize_r_row(idx_1based: int, inner: str) -> str:
+    cells = [c.strip() for c in inner.strip().strip("|").split("|")]
+    if len(cells) >= 2:
+        lbl = re.sub(r"^\d+\.\s*", "", cells[0]).strip()
+        num_m = re.search(r"[-+]?\d+(?:[.,]\d+)?", cells[1])
+        val = num_m.group(0).replace(",", ".") if num_m else cells[1].strip()
+        return f"| {idx_1based}. {lbl} | {val} |"
+    return inner.strip()
+
+
+def _clean_brain_plan_line(raw: str, user_prompt: str = "") -> str:
     txt = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
     txt = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", txt)
     txt = re.sub(r"\s*```$", "", txt)
     one_line = " ".join(txt.splitlines()).strip()
     m = re.search(r"<STYLE>.*</STYLE>", one_line)
-    return m.group(0).strip() if m else one_line
+    plan = m.group(0).strip() if m else one_line
+    if not plan.startswith("<STYLE>"):
+        return plan
+
+    # Canonicalize tag order, backticks, `#` prefix, `<Rn>` numeric cells, and `<STYLE>` consistency
+    # so 4-bit quantized local LLMs (e.g. Qwen4 4-bit MLX) never feed out-of-order XML to the cartridge!
+    st_m = re.search(r"<STYLE>(.*?)</STYLE>", plan)
+    f_m = re.search(r"<F>(.*?)</F>", plan)
+    t_m = re.search(r"<T>(.*?)</T>", plan)
+    a_m = re.search(r"<A>(.*?)</A>", plan)
+    b_m = re.search(r"<B>(.*?)</B>", plan)
+    c_m = re.search(r"<C>(.*?)</C>", plan)
+    k_m = re.search(r"<K>(.*?)</K>", plan)
+    r_matches = re.findall(r"<R(\d+)>(.*?)</R\1>", plan)
+    if not (st_m and f_m and t_m and a_m and b_m and c_m and k_m):
+        return plan
+
+    style_val = st_m.group(1).strip()
+    if r_matches and ("chart" not in style_val.lower()):
+        # LLM emitted `<R1..Rn>` chart data but accidentally tagged `cols-2` / `cols-3`!
+        is_line = bool(_DWA_LINE_HINT_RE.search(user_prompt)) and not bool(
+            re.search(r"\b(barres?|bar)\b", user_prompt, re.IGNORECASE)
+        )
+        style_val = "COURBE chart line" if is_line else "BARRES chart bar"
+
+    fname = f_m.group(1).strip().strip("`").strip()
+    if not fname.endswith(".md"):
+        fname = f"{fname}.md"
+    title_inner = t_m.group(1).strip()
+    if not title_inner.startswith("#"):
+        title_inner = f"# {title_inner}"
+
+    def _norm_bullet(idx_b: int, s: str) -> str:
+        body_b = re.sub(r"^[-*•\s]*\d+\.\s*", "", s.strip())
+        body_b = re.sub(r"^[-*•]\s*", "", body_b).strip()
+        return f" - {idx_b}. {body_b}"
+
+    k_inner = k_m.group(1).strip()
+    if not k_inner.lower().startswith("synthèse"):
+        k_inner = f"Synthèse : {k_inner}"
+
+    parts = [f"<STYLE>{style_val}</STYLE>", f"<F>`{fname}`</F>", f"<T>{title_inner}</T>"]
+    if "chart" in style_val.lower() and r_matches:
+        r_sorted = sorted(((int(k_i), v_i) for k_i, v_i in r_matches), key=lambda x: x[0])
+        for idx_r, (_, r_raw) in enumerate(r_sorted[:6], start=1):
+            parts.append(f"<R{idx_r}>{_canonicalize_r_row(idx_r, r_raw)}</R{idx_r}>")
+    parts.extend([
+        f"<A>{_norm_bullet(1, a_m.group(1))}</A>",
+        f"<B>{_norm_bullet(2, b_m.group(1))}</B>",
+        f"<C>{_norm_bullet(3, c_m.group(1))}</C>",
+        f"<K>{k_inner}</K>",
+        f"<STYLE>{style_val}</STYLE>",
+    ])
+    return " ".join(parts)
 
 
 def _discover_openai_model(base_url: str, api_key: str = "local", timeout: float = 5.0) -> str | None:
@@ -188,6 +255,7 @@ def decode_hybrid_greedy_crossplatform(
             offsets_per_b.append(enc["offset_mapping"])
 
     span_injections: list[dict[int, str]] = [{} for _ in range(b)]
+    last_span_end = torch.full((b,), -1, dtype=torch.long, device=dev)
     spans_triggered = 0
     steps_run = 0
 
@@ -224,6 +292,7 @@ def decode_hybrid_greedy_crossplatform(
                     cartridge=cartridge,
                     start_idx_override=None,
                     span_ord=ord_cur,
+                    prev_end_idx=last_span_end[sp_idx],
                 )
                 e_pred = en_l.argmax(dim=-1)
 
@@ -235,6 +304,13 @@ def decode_hybrid_greedy_crossplatform(
                     st_c = offs[min(st_tok, len(offs) - 1)][0]
                     en_c = offs[min(en_tok, len(offs) - 1)][1]
                     raw_slice = raw_ctx_texts[bi_t][st_c:en_c].strip("\n")
+                    if (
+                        st_c > 0
+                        and raw_ctx_texts[bi_t][st_c - 1] == ">"
+                        and raw_slice.startswith(" ")
+                        and not raw_slice.startswith(" -")
+                    ):
+                        raw_slice = raw_slice.lstrip(" ")
                 else:
                     raw_slice = act_tok.decode(ctx_ids[bi_t, st_tok : en_tok + 1].tolist(), skip_special_tokens=True)
                 escaped_body = json.dumps(raw_slice, ensure_ascii=False)[1:-1]
@@ -242,6 +318,7 @@ def decode_hybrid_greedy_crossplatform(
                 span_injections[bi_t][pos_in_out] = escaped_body
                 nxt[bi_t] = SPAN_DONE_ID
                 nxt_done_e[bi_t, 0] = en_tok
+                last_span_end[bi_t] = en_tok
                 spans_triggered += 1
 
         cur = torch.cat([cur, nxt.unsqueeze(1)], dim=1)
@@ -477,7 +554,7 @@ class CartridgeRuntime:
                     temperature=0.0,
                     disable_thinking=True,
                 )
-                cleaned_plan = _clean_brain_plan_line(plan_out["content"])
+                cleaned_plan = _clean_brain_plan_line(plan_out["content"], user_prompt=prompt)
                 if cleaned_plan.startswith("<STYLE>"):
                     effective_prompt = cleaned_plan
                 brain_plan_meta = {

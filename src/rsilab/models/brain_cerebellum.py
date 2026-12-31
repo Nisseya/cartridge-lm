@@ -777,6 +777,24 @@ class CerebellumCartridge(nn.Module):
         nn.init.zeros_(self.span_ord_end_emb.weight)
         self.span_ord_len_bias = nn.Embedding(16, 4)
         nn.init.zeros_(self.span_ord_len_bias.weight)
+        # v2.5 Gated Induction-Shift & Relative Span Cursor (bias=+20.0 => sigmoid==1.0 bit-exact in FP32 on legacy v2.4 checkpoints!)
+        self.copy_shift_gate = nn.Linear(d_cer, 1, bias=True)
+        nn.init.zeros_(self.copy_shift_gate.weight)
+        nn.init.constant_(self.copy_shift_gate.bias, 20.0)
+        self.tok_shift_filter = nn.Linear(d_cer, 1, bias=True)
+        nn.init.zeros_(self.tok_shift_filter.weight)
+        nn.init.constant_(self.tok_shift_filter.bias, 20.0)
+        self.span_cursor_proj = nn.Linear(d_cer, 4, bias=False)
+        nn.init.zeros_(self.span_cursor_proj.weight)
+        self.span_lookahead_proj = _LoRALinearDelta(d_cer, d_cer, r_sp)
+
+    def reset_v25_gates_for_training(self) -> None:
+        """Open v2.5 multiplicative shift gates & relative cursor for active gradient learning on new cartridges."""
+        nn.init.zeros_(self.copy_shift_gate.weight)
+        nn.init.zeros_(self.copy_shift_gate.bias)
+        nn.init.zeros_(self.tok_shift_filter.weight)
+        nn.init.zeros_(self.tok_shift_filter.bias)
+        nn.init.zeros_(self.span_cursor_proj.weight)
 
     def optimizer_param_groups(
         self,
@@ -984,10 +1002,17 @@ class UniversalCerebellum(nn.Module):
             ):
                 active_done = span_done_end_idx >= 0
                 if active_done.any():
-                    clamped_e = span_done_end_idx.clamp(0, h_ctx_cer.size(1) - 1)
+                    max_t = h_ctx_cer.size(1) - 1
+                    clamped_e = span_done_end_idx.clamp(0, max_t)
                     b_idx = torch.arange(b, device=x.device).unsqueeze(1).expand_as(clamped_e)
                     h_end_gathered = h_ctx_cer[b_idx, clamped_e]
                     done_delta = cartridge.span_done_proj(h_end_gathered).to(x.dtype)
+                    if hasattr(cartridge, "span_lookahead_proj"):
+                        # Post-span causal lookahead (`e* + 4..7`): lets variable-arity lists/tables see whether
+                        # another `<R_{k+1}>` item or the next section `<A>` follows the closing delimiter `</R_k>`!
+                        h_la4 = h_ctx_cer[b_idx, (clamped_e + 4).clamp(0, max_t)]
+                        h_la6 = h_ctx_cer[b_idx, (clamped_e + 6).clamp(0, max_t)]
+                        done_delta = done_delta + cartridge.span_lookahead_proj(0.5 * (h_la4 + h_la6)).to(x.dtype)
                     if hasattr(cartridge, "span_ord_end_emb"):
                         done_ord = (active_done.long().cumsum(dim=-1).clamp_min(1) - 1).clamp_max(15)
                         done_delta = done_delta + cartridge.span_ord_end_emb(done_ord).to(x.dtype)
@@ -1054,6 +1079,14 @@ class UniversalCerebellum(nn.Module):
         )
         copy_scores = torch.bmm(cq_base, ck_base.transpose(1, 2)).float() / math.sqrt(self.d_cer)
 
+        copy_tok_e: torch.Tensor | None = None
+        if cartridge is not None and (
+            hasattr(cartridge, "copy_tok_filter")
+            or hasattr(cartridge, "copy_read_gate")
+            or hasattr(cartridge, "tok_shift_filter")
+        ):
+            copy_tok_e = self.emb_in(brain_tok_emb(all_copy_ids).detach().to(self.emb_in.weight.dtype))
+
         if self.use_induction_shift and all_copy_ids.size(1) >= 2:
             sd = (
                 cartridge.shift_deltas.float()
@@ -1106,16 +1139,23 @@ class UniversalCerebellum(nn.Module):
             # Penalize immediate BPE self-stutter (`src[s] == act_tail` when `src[s] != src[s-1]`)
             same_tok = (act_tail.unsqueeze(-1) == all_copy_ids.unsqueeze(1)) & (~uni_match)
             shift_bonus = shift_bonus + w_rep * same_tok.float()
+
+            # v2.5 Multiplicative Shift Gating: suppresses Induction-Shift at field transitions (`#`) & closing tags (`</`)!
+            if cartridge is not None and hasattr(cartridge, "copy_shift_gate"):
+                step_sg = torch.sigmoid(cartridge.copy_shift_gate(x).float())  # [B, t_out, 1]
+                shift_bonus = shift_bonus * step_sg
+            if cartridge is not None and hasattr(cartridge, "tok_shift_filter") and copy_tok_e is not None:
+                src_sg = torch.sigmoid(
+                    cartridge.tok_shift_filter(all_copy_states + copy_tok_e.to(all_copy_states.dtype)).float()
+                ).transpose(1, 2)  # [B, 1, T_copy]
+                shift_bonus = shift_bonus * src_sg
             copy_scores = copy_scores + shift_bonus
 
-        copy_tok_e: torch.Tensor | None = None
-        if cartridge is not None and (hasattr(cartridge, "copy_tok_filter") or hasattr(cartridge, "copy_read_gate")):
-            copy_tok_e = self.emb_in(brain_tok_emb(all_copy_ids).detach().to(self.emb_in.weight.dtype))
-            if hasattr(cartridge, "copy_tok_filter"):
-                # Pre-softmax source-token copyability filter (`[B, 1, T_copy]`): suppresses structural closing tags (`</`)
-                # so repeated phrases at the end of `<T>` never steal `copy_attn` away from content slots `<K>`!
-                tok_bias = cartridge.copy_tok_filter(all_copy_states + copy_tok_e.to(all_copy_states.dtype)).float().transpose(1, 2)
-                copy_scores = copy_scores + tok_bias
+        if cartridge is not None and hasattr(cartridge, "copy_tok_filter") and copy_tok_e is not None:
+            # Pre-softmax source-token copyability filter (`[B, 1, T_copy]`): suppresses structural closing tags (`</`)
+            # so repeated phrases at the end of `<T>` never steal `copy_attn` away from content slots `<K>`!
+            tok_bias = cartridge.copy_tok_filter(all_copy_states + copy_tok_e.to(all_copy_states.dtype)).float().transpose(1, 2)
+            copy_scores = copy_scores + tok_bias
 
         copy_scores = copy_scores.masked_fill(~all_copy_mask.unsqueeze(1), -1e9)
         copy_attn = F.softmax(copy_scores, dim=-1)  # [B, t_out, T_copy]
@@ -1147,6 +1187,7 @@ class UniversalCerebellum(nn.Module):
         cartridge: CerebellumCartridge,
         start_idx_override: torch.Tensor | None = None,  # [N_sp] ground-truth s* at train time
         span_ord: torch.Tensor | None = None,      # [N_sp] causal count of prior SPAN_DONE_ID tokens
+        prev_end_idx: torch.Tensor | None = None,  # [N_sp] token index e* of preceding span (-1 if first)
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """v2.3/v2.4 Bilinear Atomic Span-Pointer `(start_logits, end_logits, s_chosen)` with multi-span ordinal slot."""
         n_sp, t_ctx = ctx_input_ids.shape
@@ -1190,6 +1231,21 @@ class UniversalCerebellum(nn.Module):
             )  # [N_sp, T_ctx, 4]
             w_pos = cartridge.span_pos_proj(xs).float()
             start_logits = start_logits + (w_pos.unsqueeze(1) * pos_basis).sum(dim=-1)
+        if prev_end_idx is not None and hasattr(cartridge, "span_cursor_proj"):
+            has_prev = (prev_end_idx >= 0).unsqueeze(1)  # [N_sp, 1]
+            rel = (pos_idx - prev_end_idx.unsqueeze(1)).float()
+            rel_pos = rel.clamp_min(0.0)
+            cur_basis = torch.stack(
+                [
+                    (rel > 0.0).float(),
+                    torch.log1p(rel_pos),
+                    rel_pos / (16.0 + rel_pos),
+                    (rel <= 0.0).float(),
+                ],
+                dim=-1,
+            ) * has_prev.unsqueeze(-1).float()
+            w_cur = cartridge.span_cursor_proj(xs).float()
+            start_logits = start_logits + (w_cur.unsqueeze(1) * cur_basis).sum(dim=-1)
         start_logits = start_logits.masked_fill(~vmask, -1e9)
 
         s_chosen = start_idx_override.clamp(0, t_ctx - 1) if start_idx_override is not None else start_logits.argmax(dim=-1)

@@ -56,14 +56,13 @@ def classify_argument(prop_name: str, prop_spec: dict[str, Any], is_required: bo
     jtype = str(prop_spec.get("type", "string"))
     desc = str(prop_spec.get("description", ""))
     enums = list(prop_spec.get("enum", [])) if isinstance(prop_spec.get("enum"), list) else []
-    lname = prop_name.lower()
 
     if enums or jtype in ("boolean", "integer", "number"):
         mode = "enum_or_scalar"
-    elif jtype == "string" and any(h in lname for h in _SPAN_ARG_HINTS):
-        mode = "span"
     elif jtype == "string":
-        mode = "copy"
+        # v2.5 All-Span default: extract EVERY free-form string argument via atomic UTF-8 character offsets
+        # `<SPAN_k>(s*, e*)`, eliminating BPE leading-space (`Ġ`) mismatches and repeated-token shift hijacks!
+        mode = "span"
     else:
         mode = "enum_or_scalar"
 

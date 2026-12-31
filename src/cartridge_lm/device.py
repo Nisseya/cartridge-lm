@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-from typing import Iterator
+from collections.abc import Iterator
 
 import torch
 
@@ -30,15 +30,15 @@ def resolve_amp_dtype(device: torch.device) -> torch.dtype:
             return torch.bfloat16
         except Exception:
             return torch.float16
-    return torch.bfloat16
+    return torch.float32
 
 
 @contextlib.contextmanager
 def device_autocast(device: torch.device) -> Iterator[None]:
-    """Cross-platform `torch.amp.autocast` (`cuda`, `mps`, `cpu`)."""
+    """Cross-platform `torch.amp.autocast` (`cuda`, `mps`; native FP32 on `cpu` to avoid slow software BF16 emulation)."""
     dt = resolve_amp_dtype(device)
-    if device.type in ("cuda", "cpu"):
-        with torch.amp.autocast(device.type, dtype=dt):
+    if device.type == "cuda":
+        with torch.amp.autocast("cuda", dtype=dt):
             yield
     elif device.type == "mps":
         try:

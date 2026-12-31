@@ -126,11 +126,7 @@ def load_sidecar_safetensors(
 
     work_dt = resolve_amp_dtype(dev) if dev.type != "cpu" else torch.float32
     sidecar = sidecar.to(device=dev)
-    if dev.type == "cpu":
-        # On pure CPU without native BF16 matmul acceleration on older chips, keep BF16 if supported else FP32
-        sidecar.core.brain.to(torch.bfloat16)
-    else:
-        sidecar.core.brain.to(work_dt)
+    sidecar.core.brain.to(work_dt)
     sidecar.eval()
     sidecar.freeze_base_sidecar()
 
@@ -176,11 +172,22 @@ def save_cartridge_safetensors(
     return manifest
 
 
+_OPTIONAL_V25_CARTRIDGE_KEYS = {
+    "copy_shift_gate.weight",
+    "copy_shift_gate.bias",
+    "tok_shift_filter.weight",
+    "tok_shift_filter.bias",
+    "span_cursor_proj.weight",
+    "span_lookahead_proj.down.weight",
+    "span_lookahead_proj.up.weight",
+}
+
+
 def load_cartridge_safetensors(
     cartridge_path: str | Path,
     device: str | torch.device = "auto",
 ) -> tuple[CerebellumCartridge, dict[str, Any]]:
-    """Load a `2.62 MB` `.safetensors` MCP Cartridge onto `cuda`, `mps`, or `cpu`."""
+    """Load a `2.63 MB` `.safetensors` MCP Cartridge (`v2.4` or `v2.5`) onto `cuda`, `mps`, or `cpu`."""
     cp = Path(cartridge_path)
     if cp.is_dir():
         cands = sorted(cp.glob("*.safetensors"))
@@ -201,7 +208,12 @@ def load_cartridge_safetensors(
         d_kv=int(meta.get("d_kv", 128)),
     )
     sd = load_file(str(cp), device="cpu")
-    cart.load_state_dict(sd, strict=True)
+    missing_k, unexpected_k = cart.load_state_dict(sd, strict=False)
+    bad_missing = [k for k in missing_k if k not in _OPTIONAL_V25_CARTRIDGE_KEYS]
+    if bad_missing or unexpected_k:
+        raise RuntimeError(
+            f"Cartridge state_dict mismatch for {cp.name}: missing={bad_missing}, unexpected={unexpected_k}"
+        )
     cart = cart.to(device=dev)
     cart.eval()
     return cart, meta

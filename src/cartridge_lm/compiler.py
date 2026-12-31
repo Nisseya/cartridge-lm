@@ -281,6 +281,8 @@ def compile_mcp_cartridge(
     sp_enc = tok.encode(spec_txt, add_special_tokens=False)[:128] or [EOS_ID]
     sp_tensor = torch.tensor([sp_enc], device=dev, dtype=torch.long)
     cart: CerebellumCartridge = sidecar.compile_spec_zeroshot(sp_tensor, rank=16).to(dev)
+    if hasattr(cart, "reset_v25_gates_for_training"):
+        cart.reset_v25_gates_for_training()
 
     # Collate heterogeneous episodes (works seamlessly for 0-span Token-Copy AND M-span `<SPAN_k>`!)
     b = len(episodes)
@@ -300,6 +302,7 @@ def compile_mcp_cartridge(
     span_pos = torch.full((b, max(1, max_spans)), -1, dtype=torch.long, device=dev)
     s_gt = torch.zeros((b, max(1, max_spans)), dtype=torch.long, device=dev)
     e_gt = torch.zeros((b, max(1, max_spans)), dtype=torch.long, device=dev)
+    prev_e_gt = torch.full((b, max(1, max_spans)), -1, dtype=torch.long, device=dev)
 
     for i, ep in enumerate(episodes):
         enc = tok(ep.user_text, return_offsets_mapping=True, add_special_tokens=False, truncation=True, max_length=max_ctx)
@@ -311,12 +314,15 @@ def compile_mcp_cartridge(
 
         seq_in: list[int] = [BOS_ACT_ID]
         seq_tg: list[int] = []
+        last_en = -1
         for m_i, (cs_a, cs_b) in enumerate(ep.char_spans):
             st_i = next((ti for ti, (_, ob) in enumerate(offs) if ob > cs_a), 0)
             en_i = max([ti for ti, (oa, _) in enumerate(offs) if oa < cs_b] or [lc - 1])
             en_i = max(st_i, en_i)
             s_gt[i, m_i] = st_i
             e_gt[i, m_i] = en_i
+            prev_e_gt[i, m_i] = last_en
+            last_en = en_i
 
             seg_ids = tok.encode(ep.schema_segments[m_i], add_special_tokens=False)
             seq_in.extend(seg_ids)
@@ -357,7 +363,7 @@ def compile_mcp_cartridge(
     for st in range(1, sft_steps + 1):
         st_used = st
         mult = (st / warmup) if st <= warmup else (0.08 + 0.92 * 0.5 * (1.0 + math.cos(math.pi * (st - warmup) / max(1, sft_steps - warmup))))
-        for pg, blr in zip(opt.param_groups, base_lrs):
+        for pg, blr in zip(opt.param_groups, base_lrs, strict=True):
             pg["lr"] = blr * mult
         idx = torch.randperm(b, device=dev)[:mb]
         opt.zero_grad(set_to_none=True)
@@ -392,6 +398,7 @@ def compile_mcp_cartridge(
                         cartridge=cart,
                         start_idx_override=s_gt[sub_i, m_i],
                         span_ord=ord_t,
+                        prev_end_idx=prev_e_gt[sub_i, m_i],
                     )
                     sp_loss = sp_loss + F.cross_entropy(st_l, s_gt[sub_i, m_i]) + F.cross_entropy(en_l, e_gt[sub_i, m_i])
             loss = tok_loss + sp_loss
